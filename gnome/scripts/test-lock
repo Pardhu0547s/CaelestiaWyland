@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""End-to-end test of the lock screen and the wallpaper. Uses a fake password, see test-session."""
+from testlib import *
+
+CTRL, ALT, SHIFT, ENTER = 0xffe3, 0xffe9, 0xffe1, 0xff0d
+STATE = f"JSON.stringify([Main.screenShield.locked, {EXT}._lock.covered])"
+OPEN, COVERED, GNOME = [False, False], [True, True], [True, False]
+PASSWORD = "Test1y"
+path = dir / "state/caelestia/wallpaper/path.txt"
+
+def shot(name):
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+def type(text):
+    for c in text:
+        key(*([SHIFT] if c.isupper() else []), ord(c))
+def state(name, want, **kw):
+    return check(name, lambda: js(STATE), want, **kw)
+def shell_locked(name, want):
+    check(name, lambda: ipc("lock", "isLocked"), want)
+def gnome_lock():
+    js("Main.screenShield.lock(true);1")
+def wake():
+    time.sleep(1) # GNOME fades to black first, and ignores keys while it does
+    key(SHIFT); time.sleep(1)
+    check("a key wakes the screen", lambda: js("Main.screenShield._shortLightbox.visible"), False)
+    check("the lock screen is in view", lambda: js("Main.screenShield._lockDialogGroup.translation_y"), 0)
+
+def is_test_shell(proc):
+    try:
+        return (proc / "exe").resolve().name in ("qs", "quickshell") and \
+            f"XDG_RUNTIME_DIR={dir / 'run'}".encode() in (proc / "environ").read_bytes().split(b"\0")
+    except OSError:
+        return False
+
+def arrow(png, monitor):
+    """Where the enter button is: the rightmost bright coloured pixels in the row of the input."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    p = GdkPixbuf.Pixbuf.new_from_file(str(png))
+    data, n, stride = memoryview(p.get_pixels()), p.get_n_channels(), p.get_rowstride()
+    k = p.get_width() / js("global.stage.width")
+    x, y, w, h = monitor
+    hits = [(a, b) for b in range(int((y + h * .62) * k), int((y + h * .85) * k), 2)
+            for a in range(int((x + w * .53) * k), int((x + w * .62) * k), 2)
+            if data[b * stride + a * n + 1] > 170 and data[b * stride + a * n + 1] - data[b * stride + a * n] > 20]
+    return [sum(c) / len(hits) / k for c in zip(*hits)] if hits else None
+
+session = start()
+try:
+    check("shell maps its layers", lambda: js(
+        "global.display.list_all_windows().filter(w=>w.get_title()?.startsWith('caelestia-gnome-layer')).length>=6"), timeout=25)
+    js("Main.overview.hide();1")
+    check("layers have their size", lambda: ",0,0]" not in str(js(LAYERS)))
+    before = js(LAYERS)
+
+    # Wallpaper
+    images = sorted(pathlib.Path("/usr/share/backgrounds/gnome").glob("*-d.jxl"))[:2]
+    def gnome_wallpaper(p):
+        for k in ("picture-uri", "picture-uri-dark"):
+            out("gsettings", "set", "org.gnome.desktop.background", k, p.as_uri())
+    check("Caelestia starts with GNOME's wallpaper", lambda: path.read_text() ==
+          js(EXT + "._settings.get_string('last-wallpaper')").removeprefix("file://"))
+    gnome_wallpaper(images[0])
+    check("changing GNOME's wallpaper changes Caelestia's", lambda: path.read_text(), str(images[0]))
+    path.write_text(str(images[1]))
+    js(f"{EXT}._applyWallpaper();1"); time.sleep(0.3)
+    check("a wallpaper chosen in Caelestia stays", lambda: path.read_text(), str(images[1]))
+
+    # Locked from Caelestia. The keyboard is only plugged in after that.
+    ipc("lock", "lock")
+    state("Caelestia can lock GNOME", COVERED)
+    shell_locked("the shell knows that it is locked", "true")
+    check("every monitor is covered", lambda: js(
+        f"{EXT}._lock._windows.length===Main.layoutManager.monitors.length"))
+    wake(); shot("lock")
+    type("wrong"); shot("lock-typed"); key(ENTER); time.sleep(1.5); shot("lock-wrong")
+    state("a wrong password does not unlock", COVERED)
+    key(ENTER); time.sleep(1)
+    state("an empty password does not unlock", COVERED)
+    key(SUPER); time.sleep(0.5)
+    check("Super does nothing while locked", lambda: ipc("drawers", "isOpen", "launcher"), "0")
+    type(PASSWORD); key(ENTER)
+    state("the right password unlocks", OPEN)
+    shell_locked("the shell knows that it is unlocked", "false")
+    check("the session is usable again", lambda: js("Main.sessionMode.currentMode"), "user")
+    check("GNOME's panel stays hidden", lambda: js("Main.panel.visible"), False)
+    check("layers are unchanged", lambda: js(LAYERS), before)
+
+    # Locked from GNOME, unlocked with the mouse.
+    gnome_lock()
+    state("Caelestia covers GNOME's lock screen", COVERED)
+    wake(); type(PASSWORD); time.sleep(1); shot("lock-mouse")
+    m = js("const m=Main.layoutManager.primaryMonitor;JSON.stringify([m.x,m.y,m.width,m.height])")
+    spot = arrow(dir / "lock-mouse.png", m)
+    check("Caelestia's password field is on screen", lambda: spot is not None)
+    click(*(spot or (0, 0)))
+    state("clicking the arrow unlocks", OPEN)
+
+    # GNOME's own prompt stays reachable.
+    gnome_lock()
+    state("locks again", COVERED)
+    wake(); key(CTRL, ALT, ESC)
+    state("Ctrl+Alt+Escape shows GNOME's prompt", GNOME)
+    time.sleep(1); shot("lock-gnome")
+    check("GNOME's prompt has the focus", lambda: js(
+        "Main.screenShield._dialog.contains(global.stage.key_focus)"))
+    js("Main.screenShield.deactivate(false);1") # what GNOME does after checking the password
+    state("unlocking through GNOME works", OPEN)
+    shell_locked("the shell follows", "false")
+
+    # A shield that does not ask for a password.
+    js("Main.screenShield.activate(false);1"); time.sleep(1)
+    state("no password is asked when GNOME does not lock", OPEN)
+    js("Main.screenShield.deactivate(false);1"); time.sleep(0.5)
+
+    config = dir / "config/caelestia/shell.json"
+    old = config.read_text()
+    config.write_text('{ "lock": { "enabled": false } }'); time.sleep(1)
+    gnome_lock(); time.sleep(1.5)
+    state("Caelestia's lock screen can be turned off", GNOME)
+    js("Main.screenShield.deactivate(false);1"); time.sleep(0.5)
+    config.write_text(old); time.sleep(1)
+
+    gnome_lock()
+    state("locks before the crash", COVERED)
+    wake()
+    pids = [int(p.name) for p in pathlib.Path("/proc").iterdir() if p.name.isdigit() and is_test_shell(p)]
+    check("found only this test's shell", lambda: len(pids), 1)
+    os.kill(pids[0], signal.SIGKILL)
+    state("a crash leaves GNOME locked with its own prompt", GNOME)
+    time.sleep(0.5); shot("lock-crash")
+    check("no password in the logs", lambda: PASSWORD in (dir / "shell.log").read_text(errors="replace"), False)
+finally:
+    finish(session)
+report()

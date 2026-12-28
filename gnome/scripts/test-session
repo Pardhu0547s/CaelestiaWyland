@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Runs the port in a headless GNOME Shell that shares nothing with the real session.
+# usage: test-session DIR    (stop it by ending this process; state lives in DIR)
+set -euo pipefail
+
+dir=$(mkdir -p "$1" && cd "$1" && pwd)
+repo=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+read -ra sizes <<< "${SIZE:-1600x900}"   # one virtual monitor per entry
+
+if [[ ${2-} != inner ]]; then
+    mkdir -p "$dir"/{home,config,data/gnome-shell/extensions,cache,state}
+    mkdir -m 700 -p "$dir/run"
+    ln -sfn "$repo/gnome/extension" "$dir/data/gnome-shell/extensions/caelestia-gnome@caelestia-dots.github.io"
+    mkdir -p "$dir/config/caelestia"
+    echo '{ "lock": { "useWallpaper": true } }' > "$dir/config/caelestia/shell.json"
+    # Never authenticate against the real account: failures would count towards its lockout.
+    # This copy of the shell has PAM ask a script that only knows the password "Test1y".
+    mkdir -p "$dir/shell"
+    tar -C "$repo" --exclude=./.gnome --exclude=./.git --exclude=./gnome -cf - . | tar -C "$dir/shell" -xf -
+    printf '#!/bin/sh\n[ "$(tr -d "\\000")" = Test1y ]\n' > "$dir/check-password"
+    chmod +x "$dir/check-password"
+    rm -f "$dir"/shell/assets/pam.d/*
+    for name in passwd fprint howdy visage; do echo "auth required pam_deny.so" > "$dir/shell/assets/pam.d/$name"; done
+    printf '%s\n' "auth [success=1 default=ignore] pam_exec.so quiet expose_authtok $dir/check-password" \
+        "auth requisite pam_deny.so" "auth required pam_permit.so" > "$dir/shell/assets/pam.d/passwd"
+    if [[ -n ${EXTRA_EXTENSION-} ]]; then
+        ln -sfn "$HOME/.local/share/gnome-shell/extensions/$EXTRA_EXTENSION" "$dir/data/gnome-shell/extensions/"
+    fi
+    helper=$dir/data/gnome-shell/extensions/test-helper@localhost
+    mkdir -p "$helper"
+    echo '{"uuid":"test-helper@localhost","name":"t","description":"t","shell-version":["49","50","51"]}' > "$helper/metadata.json"
+    echo 'export default class { enable() { global.context.unsafe_mode = true; } disable() {} }' > "$helper/extension.js"
+    exec env -u WAYLAND_DISPLAY -u DISPLAY -u GNOME_SETUP_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
+        HOME="$dir/home" XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" \
+        XDG_CACHE_HOME="$dir/cache" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$dir/run" \
+        GSETTINGS_BACKEND=keyfile XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME \
+        dbus-run-session -- "$0" "$dir" inner
+fi
+
+echo "$DBUS_SESSION_BUS_ADDRESS" > "$dir/bus"
+gsettings set org.gnome.shell enabled-extensions \
+    "['test-helper@localhost', 'caelestia-gnome@caelestia-dots.github.io'${EXTRA_EXTENSION:+, '$EXTRA_EXTENSION'}]"
+# Dynamic workspaces renumber themselves when one becomes empty.
+gsettings set org.gnome.mutter dynamic-workspaces false
+gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
+trap 'kill $(jobs -p) 2>/dev/null; wait' EXIT
+# Locking talks to logind and GDM. A system bus of its own, on which GDM only states its
+# version, keeps that away from the real session.
+dbus-daemon --session --nofork --nopidfile --address="unix:path=$dir/run/system-bus" &
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$dir/run/system-bus"
+for _ in $(seq 50); do [[ -S $dir/run/system-bus ]] && break; sleep 0.1; done
+python3 - <<'PY' &
+from gi.repository import Gio, GLib
+xml = """<node><interface name="org.gnome.DisplayManager.Manager">
+<property name="Version" type="s" access="read"/></interface></node>"""
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+bus.register_object("/org/gnome/DisplayManager/Manager", Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0],
+                    None, lambda *a: GLib.Variant("s", "51"), None)
+Gio.bus_own_name_on_connection(bus, "org.gnome.DisplayManager", 0, None, None)
+GLib.MainLoop().run()
+PY
+gdbus wait --address "$DBUS_SYSTEM_BUS_ADDRESS" --timeout 10 org.gnome.DisplayManager 2>/dev/null || sleep 1
+gnome-shell --headless --no-x11 --wayland-display=wayland-test "${sizes[@]/#/--virtual-monitor=}" \
+    > "$dir/gnome-shell.log" 2>&1 &
+for _ in $(seq 100); do [[ -S $dir/run/wayland-test ]] && break; sleep 0.1; done
+export WAYLAND_DISPLAY=wayland-test
+if [[ -n ${SCALE-} ]]; then
+    # gdctl switches off every monitor it is not told about.
+    layout=(--logical-monitor --primary --monitor Meta-0 --scale "$SCALE")
+    [[ ${#sizes[@]} -gt 1 ]] && layout+=(--logical-monitor --monitor Meta-1 --right-of Meta-0)
+    until gdctl set "${layout[@]}"; do sleep 0.3; done
+fi
+export CAELESTIA_GNOME_SHELL=$dir/shell
+RUST_LOG=${RUST_LOG:-debug} "$repo/gnome/scripts/caelestia-gnome" > "$dir/shell.log" 2>&1 &
+wait -n || true
+wait -n # stay when the shell exits; the tests end the session

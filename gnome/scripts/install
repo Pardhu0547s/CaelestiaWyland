@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# usage: install [--autostart | --uninstall]    everything goes into your home directory
+set -euo pipefail
+
+repo=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+uuid=caelestia-gnome@caelestia-dots.github.io
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+extension=$data/gnome-shell/extensions/$uuid
+entry=$data/applications/caelestia-gnome.desktop
+autostart=$config/autostart/caelestia-gnome.desktop
+
+enable_extension() { # True|False
+    python3 - "$uuid" "$1" <<'PY'
+import sys
+from gi.repository import Gio
+uuid, on = sys.argv[1], sys.argv[2] == "True"
+s = Gio.Settings.new("org.gnome.shell")
+cur = [u for u in s.get_strv("enabled-extensions") if u != uuid]
+s.set_strv("enabled-extensions", cur + [uuid] * on)
+Gio.Settings.sync()
+PY
+}
+
+if [[ ${1-} == --uninstall ]]; then
+    enable_extension False
+    rm -f "$extension" "$HOME/.local/bin/caelestia-gnome" "$entry" "$autostart"
+    echo "Removed. Your settings in $config/caelestia were kept."
+    exit
+fi
+
+glib-compile-schemas --strict "$repo/gnome/extension/schemas"
+mkdir -p "$(dirname "$extension")" "$HOME/.local/bin" "$(dirname "$entry")" "$config/caelestia"
+ln -sfn "$repo/gnome/extension" "$extension"
+ln -sfn "$repo/gnome/scripts/caelestia-gnome" "$HOME/.local/bin/caelestia-gnome"
+cat > "$entry" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Caelestia Shell
+Comment=Caelestia desktop shell on GNOME
+Exec="$repo/gnome/scripts/caelestia-gnome"
+Icon=preferences-desktop-theme
+Categories=Utility;
+OnlyShowIn=GNOME;
+DESKTOP
+if [[ ${1-} == --autostart ]]; then
+    mkdir -p "$(dirname "$autostart")"
+    cp "$entry" "$autostart"
+fi
+# Screen capture is not available as a background for Caelestia's lock screen.
+settings=$config/caelestia/shell.json
+if [[ ! -e $settings || $(tr -d '[:space:]' < "$settings") == '{"lock":{"enabled":false}}' ]]; then # ours
+    echo '{ "lock": { "useWallpaper": true } }' > "$settings"
+elif ! python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).get("lock",{}).get("useWallpaper"))' "$settings"; then
+    echo "note: set lock.useWallpaper to true in $settings" >&2
+fi
+enable_extension True
+echo "Installed. Log out and back in so GNOME finds the extension, then run: caelestia-gnome"

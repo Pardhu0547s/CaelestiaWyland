@@ -1,0 +1,10 @@
+{
+  "uuid": "caelestia-gnome@caelestia-dots.github.io",
+  "name": "Caelestia for GNOME",
+  "description": "Places Caelestia shell surfaces and shares window and workspace state with caelestia-gnome-bridge.",
+  "shell-version": ["49", "50", "51"],
+  "session-modes": ["user", "unlock-dialog"],
+  "settings-schema": "org.gnome.shell.extensions.caelestia-gnome",
+  "url": "https://github.com/caelestia-dots/shell",
+  "version-name": "0.1.0"
+}

@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Builds everything into <repo>/.gnome without root. Fedora only: headers and small
+# libraries come from signed Fedora/RPM Fusion packages, unpacked rather than installed.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+work=$repo/.gnome
+usr=$work/root/usr
+lib=$usr/lib64
+mkdir -p "$work"/{rpms,src,root,bin} "$usr/share/fonts/caelestia" "$lib/qt6/qml"
+
+packages=(aubio-lib aubio-devel brightnessctl libqalculate libqalculate-devel lm_sensors-libs
+    lm_sensors-devel ddcutil iniparser iniparser-devel google-rubik-fonts qt6-qtimageformats
+    qt6-qtmultimedia-devel ffmpeg-devel tomlplusplus tomlplusplus-devel mpfr-devel gmp-devel swappy)
+missing=()
+for p in "${packages[@]}"; do
+    compgen -G "$work/rpms/$p-[0-9]*.rpm" > /dev/null || missing+=("$p")
+done
+if ((${#missing[@]})); then
+    dnf download --arch x86_64 --arch noarch --destdir "$work/rpms" "${missing[@]}"
+fi
+for rpm in "$work"/rpms/*.rpm; do
+    rpm -K --quiet "$rpm" || { echo "bad signature or truncated, delete and retry: $rpm" >&2; exit 1; }
+    [[ $rpm.done -nt $rpm ]] && continue
+    (cd "$work/root" && rpm2cpio "$rpm" | cpio -idmu --quiet)
+    touch "$rpm.done"
+done
+# Development files expect to live in /usr next to the runtime libraries.
+for l in "$lib"/*.so; do
+    t=$(readlink "$l" || true)
+    [[ -n $t && ! -e $l && -e /usr/lib64/$t ]] && ln -sfn "/usr/lib64/$t" "$l"
+done
+for l in /usr/lib64/libQt6{Multimedia,MultimediaQuick,MultimediaWidgets,SpatialAudio,Quick3DSpatialAudio}.so.6*; do
+    [[ -e $l ]] && ln -sfn "$l" "$lib/"
+done
+rm -f "$lib"/cmake/Qt6Multimedia/Qt6Q*Plugin*.cmake
+sed -i "s|=/usr\$|=$usr|; s|=/usr/|=$usr/|" "$lib"/pkgconfig/*.pc
+
+export PKG_CONFIG_PATH=$lib/pkgconfig LIBRARY_PATH=$lib CPATH=$usr/include
+
+fetch() { # NAME URL REV
+    [[ -e $work/src/$1/.rev-$3 ]] && return
+    mkdir -p "$work/src/$1"
+    curl -fL --retry 3 "$2/archive/$3.tar.gz" | tar -xz -C "$work/src/$1" --strip-components=1
+    touch "$work/src/$1/.rev-$3"
+}
+build() { # NAME [CMAKE ARGS...]
+    local src=$work/src/$1; shift
+    cmake -S "$src" -B "$src/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$usr" -DCMAKE_PREFIX_PATH="$usr" -DCMAKE_INSTALL_RPATH="$lib" "$@"
+    cmake --build "$src/build"
+    cmake --install "$src/build" > /dev/null
+}
+
+rev() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["nodes"][sys.argv[2]]["locked"]["rev"])' "$repo/flake.lock" "$1"; }
+fetch quickshell https://github.com/quickshell-mirror/quickshell "$(rev quickshell)"
+fetch m3shapes https://github.com/soramanew/m3shapes "$(rev m3shapes)"
+fetch m3colours https://github.com/soramanew/m3colours "$(rev m3colours)"
+fetch lib-src https://github.com/caelestia-dots/lib "$(rev caelestia-lib)"
+fetch cava https://github.com/LukashonakV/cava 8d6e963
+
+grep -q themeMutex "$work/src/quickshell/src/core/iconimageprovider.hpp" ||
+    patch -d "$work/src/quickshell" -p1 < "$repo/gnome/patches/quickshell-icon-race.patch"
+
+build quickshell -DDISTRIBUTOR=caelestia-gnome -DCRASH_HANDLER=OFF -DX11=OFF -DI3=OFF \
+    -DINSTALL_QML_PREFIX=lib64/qt6/qml
+build m3shapes -DINSTALL_QMLDIR=lib64/qt6/qml
+# Upstream would add a sudoers rule for Chromium theming; this port must not need root.
+build lib-src -DVERSION=0.0.1 -DGIT_REVISION="$(rev caelestia-lib)" -DDISTRIBUTOR=caelestia-gnome \
+    -DINSTALL_SUDOERS=OFF -DFETCHCONTENT_SOURCE_DIR_M3COLOURS="$work/src/m3colours"
+if [[ ! -e $lib/libcava.so ]]; then
+    CFLAGS="-I$usr/include" LDFLAGS="-L$lib" meson setup "$work/src/cava/build" "$work/src/cava" \
+        --prefix="$usr" --libdir=lib64 -Dbuild_target=lib -Dcava_font=false \
+        -D{input_portaudio,input_sndio,input_jack,input_oss,output_sdl,output_sdl_glsl,asan,tsan,ubsan}=disabled
+    meson install -C "$work/src/cava/build"
+fi
+
+cmake -S "$repo" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$usr" -DCMAKE_PREFIX_PATH="$usr" -DCMAKE_INSTALL_RPATH="$lib" \
+    -DCMAKE_LIBRARY_PATH="$lib" -DCMAKE_INCLUDE_PATH="$usr/include" \
+    -DQT_ADDITIONAL_PACKAGES_PREFIX_PATH="$usr" -DENABLE_MODULES=plugin -DVERSION=1.0.0 \
+    -DGIT_REVISION="$(git -C "$repo" rev-parse HEAD)" -DDISTRIBUTOR=caelestia-gnome \
+    -DINSTALL_QMLDIR=lib64/qt6/qml
+cmake --build "$work/build"
+cmake --install "$work/build" > /dev/null
+
+font() { [[ -s $usr/share/fonts/caelestia/$1 ]] || curl -fL --retry 3 -o "$usr/share/fonts/caelestia/$1" "$2"; }
+font MaterialSymbolsRounded.ttf 'https://github.com/google/material-design-icons/raw/master/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf'
+font CaskaydiaCoveNerdFont-Regular.ttf https://github.com/ryanoasis/nerd-fonts/raw/v3.4.0/patched-fonts/CascadiaCode/CaskaydiaCoveNerdFont-Regular.ttf
+cat > "$work/fonts.conf" <<XML
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <dir>$usr/share/fonts</dir>
+</fontconfig>
+XML
+
+cargo build --release --manifest-path "$repo/gnome/bridge/Cargo.toml"
+ln -sfn "$repo/gnome/bridge/target/release/caelestia-gnome-bridge" "$work/bin/hyprctl"
+glib-compile-schemas --strict "$repo/gnome/extension/schemas"
+echo "done; next: gnome/scripts/install"

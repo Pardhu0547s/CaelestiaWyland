@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# usage: test-shot DIR FILE.png    screenshots the test session
+set -euo pipefail
+"$(dirname "$0")/test-eval" "$1" "
+    const {Gio, Shell} = imports.gi;
+    const stream = Gio.File.new_for_path('$2').replace(null, false, 0, null);
+    new Shell.Screenshot().screenshot(false, stream, () => stream.close(null)); 1" > /dev/null
+for _ in $(seq 30); do sleep 0.1; file "$2" | grep -q 'PNG image' && exit; done
+echo "no screenshot" >&2; exit 1
