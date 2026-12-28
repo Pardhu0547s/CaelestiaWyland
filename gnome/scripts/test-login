@@ -57,8 +57,6 @@ try:
         seen.append(primary())
         check("the wallpaper is on screen", lambda: shows(image), timeout=8)
     check("other apps' theme files are left alone", lambda: (dir / "config/gtk-4.0/gtk.css").exists(), False)
-    check("the login screen gets the colours", lambda: primary(login / "scheme.json"), seen[-1])
-    check("the login screen gets the wallpaper", lambda: (login / "wallpaper").read_bytes() == images[-1].read_bytes())
     path.write_text(str(images[0]))
     js(f"{EXT}._applyWallpaper();1"); time.sleep(0.5)
     check("a wallpaper chosen in Caelestia stays", lambda: path.read_text(), str(images[0]))
@@ -77,6 +75,17 @@ def type(text):
         key(*([0xffe1] if c.isupper() else []), ord(c))
 def logins():
     return (dir / "logins").read_text().split("\n")[:-1]
+
+THEME = "/usr/share/gnome-shell/gnome-shell-theme.gresource"
+own = subprocess.run(["gresource", "extract", THEME, "/org/gnome/shell/theme/background"], capture_output=True).stdout
+if own: # set with GDM Settings
+    (dir / "own-wallpaper").write_bytes(own)
+image = dir / "own-wallpaper" if own else images[0]
+before = (state / "scheme.json").read_bytes()
+(login / "scheme.json").write_text(out(here / "caelestia-gnome", "colours", image))
+seen = [primary(login / "scheme.json")]
+check("making colours for the login screen leaves the desktop's alone",
+      lambda: (state / "scheme.json").read_bytes() == before)
 
 session = greeter("Caelestia")
 try:
@@ -98,7 +107,6 @@ finally:
     finish(session)
 
 (login / "scheme.json").write_text('{"colours": {"primary": "red; } * { color: red", "surface": 5}}')
-(login / "wallpaper").write_bytes(b"not an image")
 (dir / "logins").unlink()
 session = greeter("Damaged data")
 try:

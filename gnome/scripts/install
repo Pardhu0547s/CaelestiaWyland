@@ -56,11 +56,7 @@ elif ! python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).ge
 fi
 # Caelestia would also restyle other apps, by overwriting their theme files, on every new wallpaper.
 if [[ ! -e $config/caelestia/config.json ]]; then
-    python3 - "$config/caelestia/config.json" <<'PY'
-import json, sys
-apps = "terminal hypr discord spicetify pandora fuzzel btop nvtop htop gtk qt warp chromium zed cava".split()
-json.dump({"theme": {"targets": dict.fromkeys(apps, False)}}, open(sys.argv[1], "w"), indent=4)
-PY
+    python3 "$repo/gnome/scripts/no-app-themes" "$config/caelestia/config.json"
 fi
 enable_extension True
 echo "Installed. Log out and back in so GNOME finds the extension, then run: caelestia-gnome"

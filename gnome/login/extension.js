@@ -1,10 +1,9 @@
 // Draws Caelestia's lock screen card behind GDM's login dialog.
 //
 // GDM's own dialog keeps asking for the password and checking it. It is only moved and
-// recoloured, so whatever goes wrong here leaves a login screen that works.
+// recoloured, and the wallpaper stays the login screen's own, so whatever goes wrong here leaves a login screen that works.
 
 import Clutter from 'gi://Clutter';
-import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GnomeDesktop from 'gi://GnomeDesktop';
@@ -14,8 +13,6 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-// Written by `login-screen` and, when the user changes the wallpaper, by their session.
-const DATA = GLib.getenv('CAELESTIA_LOGIN_DATA') ?? '/usr/local/share/caelestia-login';
 const COLOURS = {
     surface: '0a0f0f', surfaceContainer: '131919', surfaceContainerHigh: '1c2323',
     onSurface: 'e0e6e5', onSurfaceVariant: 'a2acab', primary: '9bd0cc', onPrimary: '10413e',
@@ -77,10 +74,11 @@ export default class CaelestiaLoginExtension extends Extension {
         this._sheet = null;
     }
 
+    /** `login-screen` takes them from the login screen's own wallpaper. */
     _readColours() {
         let found = {};
         try {
-            const [, bytes] = GLib.file_get_contents(`${DATA}/scheme.json`);
+            const [, bytes] = GLib.file_get_contents(GLib.getenv('CAELESTIA_LOGIN_SCHEME') ?? `${this.path}/scheme.json`);
             found = JSON.parse(new TextDecoder().decode(bytes)).colours ?? {};
         } catch (e) {
             console.warn(`caelestia-login: using the default colours: ${e.message}`);
@@ -102,9 +100,6 @@ export default class CaelestiaLoginExtension extends Extension {
         this._backdrop = new St.Widget();
         this._group.insert_child_at_index(this._backdrop, 0);
         this._group.add_style_class_name('caelestia-login');
-        const wallpaper = Gio.File.new_for_path(`${DATA}/wallpaper`);
-        for (const m of Main.layoutManager.monitors)
-            this._backdrop.add_child(this._makeWallpaper(m, wallpaper, colours));
 
         const card = new St.BoxLayout({style_class: 'caelestia-card'});
         card.set_size(Math.round(height * ASPECT), height);
@@ -130,19 +125,6 @@ export default class CaelestiaLoginExtension extends Extension {
         file.replace_contents(css, null, false, Gio.FileCreateFlags.NONE, null);
         St.ThemeContext.get_for_stage(global.stage).get_theme().load_stylesheet(file);
         this._sheet = file;
-    }
-
-    _makeWallpaper(monitor, file, colours) {
-        const {x, y, width, height} = monitor;
-        const [, colour] = Cogl.Color.from_string(colours.surface);
-        const box = new Clutter.Actor({x, y, width, height, background_color: colour, clip_to_allocation: true});
-        if (file.query_exists(null)) {
-            box.add_child(new St.Widget({
-                width, height, style: `background-image: url("${file.get_uri()}"); background-size: cover;`,
-            }));
-            box.add_effect(new Shell.BlurEffect({radius: 60, brightness: 1}));
-        }
-        return box;
     }
 
     _makeColumn(panels) {

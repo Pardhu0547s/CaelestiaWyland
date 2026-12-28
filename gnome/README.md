@@ -65,12 +65,12 @@ is true of `loginctl unlock-session`.
 
     sudo gnome/scripts/login-screen install      # or uninstall
 
-This gives GDM's login screen the look of the lock screen, with your wallpaper and colours. GDM
+This gives GDM's login screen the look of the lock screen, but keeps its
+own wallpaper and takes the colours from that. Run it again after changing that wallpaper. GDM
 still lists the users and checks the password. If the extension fails, its plain login screen is
 left. Should you ever be stuck there, press Ctrl+Alt+F3, log in, and run it with `uninstall`.
 
-It replaces other extensions on the login screen. Your wallpaper is copied to
-`/usr/local/share/caelestia-login`, which every user of the computer can read.
+It replaces other extensions on the login screen.
 
 ## Not available on GNOME
 

@@ -37,6 +37,18 @@ PY
     exec timeout 60 caelestia-gnome-wallpaper "$1"
 fi
 
+# `caelestia-gnome colours IMAGE` prints the scheme for an image, and changes nothing
+if [[ ${1-} == colours ]]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    export XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config XDG_CACHE_HOME=$tmp/cache
+    mkdir -p "$XDG_CONFIG_HOME/caelestia"
+    python3 "$repo/gnome/scripts/no-app-themes" "$XDG_CONFIG_HOME/caelestia/config.json"
+    "$0" wallpaper --dynamic "$2" >&2
+    cat "$XDG_STATE_HOME/caelestia/scheme.json"
+    exit
+fi
+
 # `caelestia-gnome ipc call drawers toggle launcher` and friends
 if [[ ${1-} == ipc ]]; then
     exec qs -p "$shell" "$@"
