@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""End-to-end test of the wallpaper and its colours, then of the login screen that uses them.
+Nothing here can log in for real: scripts/fake-gdm checks the password."""
+from testlib import *
+import testlib
+
+state, login = dir / "state/caelestia", dir / "login"
+path = state / "wallpaper/path.txt"
+scheme = lambda file=state / "scheme.json": json.loads(file.read_text())
+primary = lambda file=state / "scheme.json": scheme(file)["colours"]["primary"]
+ENTER = 0xff0d
+
+def shot(name):
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+
+def shows(image):
+    """Whether the middle of the desktop looks like the image."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    name = f"desktop-{image.stem}"
+    shot(name)
+    def average(file, w, h, box):
+        p = GdkPixbuf.Pixbuf.new_from_file(str(file))
+        k = max(w / p.get_width(), h / p.get_height()) # zoomed to fill the monitor, like the shell does
+        x, y = (p.get_width() - w / k) / 2, (p.get_height() - h / k) / 2
+        p = p.new_subpixbuf(int(x + box[0] / k), int(y + box[1] / k), int(box[2] / k), int(box[3] / k))
+        p = p.scale_simple(8, 4, GdkPixbuf.InterpType.BILINEAR)
+        data, n, stride = p.get_pixels(), p.get_n_channels(), p.get_rowstride()
+        return [data[r * stride + c * n + i] for r in range(4) for c in range(8) for i in range(3)]
+    k = js("global.stage.width")
+    screen = GdkPixbuf.Pixbuf.new_from_file(str(dir / f"{name}.png"))
+    k = screen.get_width() / k
+    first = dir / "first.png"
+    screen.new_subpixbuf(0, 0, int(W * k), int(H * k)).savev(str(first), "png", [], [])
+    box = [W * .2 * k, H * .3 * k, W * .5 * k, H * .4 * k]
+    a, b = average(first, W * k, H * k, box), average(image, W * k, H * k, box)
+    return sum(abs(p - q) for p, q in zip(a, b)) / len(a) < 12
+
+session = start()
+try:
+    check("shell maps its layers", lambda: js(
+        "global.display.list_all_windows().filter(w=>w.get_title()?.startsWith('caelestia-gnome-layer')).length>=6"), timeout=25)
+    js("Main.overview.hide();1")
+    images = [pathlib.Path("/usr/share/backgrounds/gnome") / n for n in ("balls-d.jxl", "glass-chip-d.jxl")]
+    def gnome_wallpaper(p):
+        for k in ("picture-uri", "picture-uri-dark"):
+            out("gsettings", "set", "org.gnome.desktop.background", k, p.as_uri())
+    check("Caelestia starts with GNOME's wallpaper", lambda: path.read_text() ==
+          js(EXT + "._settings.get_string('last-wallpaper')").removeprefix("file://"))
+    check("colours come from the wallpaper", lambda: scheme()["name"], "dynamic")
+    seen = [primary()]
+    for image in images:
+        gnome_wallpaper(image)
+        check(f"changing GNOME's wallpaper changes Caelestia's: {image.stem}", lambda: path.read_text(), str(image))
+        check("the colours change with it", lambda: primary() not in seen)
+        seen.append(primary())
+        check("the wallpaper is on screen", lambda: shows(image), timeout=8)
+    check("other apps' theme files are left alone", lambda: (dir / "config/gtk-4.0/gtk.css").exists(), False)
+    check("the login screen gets the colours", lambda: primary(login / "scheme.json"), seen[-1])
+    check("the login screen gets the wallpaper", lambda: (login / "wallpaper").read_bytes() == images[-1].read_bytes())
+    path.write_text(str(images[0]))
+    js(f"{EXT}._applyWallpaper();1"); time.sleep(0.5)
+    check("a wallpaper chosen in Caelestia stays", lambda: path.read_text(), str(images[0]))
+finally:
+    finish(session)
+
+LOGIN = "Main.extensionManager.lookup('caelestia-login@caelestia-dots.github.io').stateObj"
+DIALOG = "Main.screenShield._dialog"
+def greeter(name):
+    os.environ["GREETER"] = "1"
+    s = start()
+    check(f"{name}: the login screen lists the user", lambda: js(f"{DIALOG}?._userList._items.size"), 1, timeout=25)
+    return s
+def type(text):
+    for c in text:
+        key(*([0xffe1] if c.isupper() else []), ord(c))
+def logins():
+    return (dir / "logins").read_text().split("\n")[:-1]
+
+session = greeter("Caelestia")
+try:
+    check("the card is shown", lambda: js(f"{LOGIN}._backdrop?.mapped"))
+    check("with the user's colours", lambda: seen[-1] in pathlib.Path(js(f"{LOGIN}._sheet.get_path()")).read_text())
+    time.sleep(1); shot("login-list")
+    key(ENTER)
+    check("Enter picks the user", lambda: js(f"{DIALOG}._authPrompt.visible"))
+    check("the clock and the prompt do not overlap", lambda: js(
+        f"const a={LOGIN}._date,b={DIALOG}._authPrompt._userWell;"
+        "b.get_transformed_position()[1]>=a.get_transformed_position()[1]+a.height"))
+    time.sleep(1.5); shot("login-prompt")
+    type("nope"); key(ENTER)
+    check("a wrong password is refused", logins, ["wrong password"])
+    time.sleep(1.5); shot("login-wrong")
+    type("Test1y"); key(ENTER)
+    check("the right password logs in", logins, ["wrong password", "session started"])
+finally:
+    finish(session)
+
+(login / "scheme.json").write_text('{"colours": {"primary": "red; } * { color: red", "surface": 5}}')
+(login / "wallpaper").write_bytes(b"not an image")
+(dir / "logins").unlink()
+session = greeter("Damaged data")
+try:
+    check("the card falls back to its own colours", lambda: js(f"{LOGIN}._backdrop?.mapped"))
+    key(ENTER); time.sleep(2); shot("login-damaged")
+    type("Test1y"); key(ENTER)
+    check("logging in still works", logins, ["session started"])
+    js(f"{LOGIN}._loadStyle=()=>{{throw new Error('test')}};{LOGIN}._rebuild();1")
+    check("an error leaves GDM's own login screen", lambda: js(
+        f"JSON.stringify([!!{LOGIN}._backdrop,{DIALOG}._authPrompt.translation_y])"), [False, 0])
+finally:
+    finish(session)
+os.environ.pop("GREETER")
+print(f"{testlib.failures} failed; logs and screenshots in {dir}")
+sys.exit(bool(testlib.failures))

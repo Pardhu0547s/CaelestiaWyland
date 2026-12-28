@@ -84,6 +84,12 @@ cmake -S "$repo" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$work/build"
 cmake --install "$work/build" > /dev/null
 
+cmake -S "$repo/gnome/wallpaper" -B "$work/build-wallpaper" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$usr" -DCMAKE_PREFIX_PATH="$usr" -DCMAKE_INSTALL_RPATH="$lib" \
+    -DQT_ADDITIONAL_PACKAGES_PREFIX_PATH="$usr"
+cmake --build "$work/build-wallpaper"
+cmake --install "$work/build-wallpaper" > /dev/null
+
 font() { [[ -s $usr/share/fonts/caelestia/$1 ]] || curl -fL --retry 3 -o "$usr/share/fonts/caelestia/$1" "$2"; }
 font MaterialSymbolsRounded.ttf 'https://github.com/google/material-design-icons/raw/master/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf'
 font CaskaydiaCoveNerdFont-Regular.ttf https://github.com/ryanoasis/nerd-fonts/raw/v3.4.0/patched-fonts/CascadiaCode/CaskaydiaCoveNerdFont-Regular.ttf

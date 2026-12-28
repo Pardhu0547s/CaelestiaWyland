@@ -33,9 +33,13 @@ const STOP_BUTTONS = ['screenRecording', 'screenSharing'];
 const STOP_BUTTONS_MARGIN = 12;
 const STATE_INTERVAL_MS = 40;
 const PREVIEW_INTERVAL_MS = 100;
+const LOGIN_DATA = GLib.getenv('CAELESTIA_LOGIN_DATA') ?? '/usr/local/share/caelestia-login';
+const LOGIN_SYNC_DELAY_MS = 1000;
 
 Gio._promisify(Shell.Screenshot, 'composite_to_stream');
 Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
+Gio._promisify(Gio.File.prototype, 'load_contents_async');
+Gio._promisify(Gio.File.prototype, 'query_info_async');
 
 /** Gives the wallpaper the same rounded corners as GNOME's own in the overview. */
 const RoundedCorners = GObject.registerClass(
@@ -200,6 +204,7 @@ export default class CaelestiaExtension extends Extension {
         });
         this._followBackgrounds();
         this._followWallpaper();
+        this._followForLogin();
         this._connectState();
         this._server = new Server(
             () => this._onConnected(),
@@ -216,6 +221,7 @@ export default class CaelestiaExtension extends Extension {
         this._server = null;
         this._lock.destroy();
         this._lock = null;
+        this._unfollowForLogin();
         this._wallpaperSettings.disconnectObject(this);
         this._interfaceSettings.disconnectObject(this);
         this._wallpaperSettings = this._interfaceSettings = null;
@@ -646,25 +652,94 @@ export default class CaelestiaExtension extends Extension {
         this._interfaceSettings.connectObject('changed::color-scheme', changed, this);
     }
 
-    /** Applies each change once, so that a wallpaper chosen in Caelestia stays. */
+    /** Applies each change once, so that a wallpaper or colours chosen in Caelestia stay. */
     _applyWallpaper() {
-        if (!this._settings.get_boolean('follow-wallpaper'))
+        if (!this._settings.get_boolean('follow-wallpaper') || this._wallpaperProcess)
             return;
         const dark = this._interfaceSettings.get_string('color-scheme') === 'prefer-dark';
         const uri = this._wallpaperSettings.get_string(dark ? 'picture-uri-dark' : 'picture-uri');
         const path = uri ? Gio.File.new_for_uri(uri).get_path() : null;
-        if (!path || uri === this._settings.get_string('last-wallpaper'))
+        const first = !this._settings.get_boolean('colours-set-up');
+        if (!path || (!first && uri === this._settings.get_string('last-wallpaper')))
             return;
         this._settings.set_string('last-wallpaper', uri);
-        // Caelestia watches this file. Its own picker would also restyle GTK and other apps.
-        const file = Gio.File.new_for_path(GLib.build_filenamev(
-            [GLib.get_user_state_dir(), 'caelestia', 'wallpaper', 'path.txt']));
+        this._settings.set_boolean('colours-set-up', true);
         try {
-            GLib.mkdir_with_parents(file.get_parent().get_path(), 0o755);
-            file.replace_contents(path, null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+            // `..` leads out of the symlink that `install` made, into the repository.
+            this._wallpaperProcess = Gio.Subprocess.new(
+                [`${this.path}/../scripts/caelestia-gnome`, 'wallpaper', ...first ? ['--dynamic'] : [], path],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
         } catch (e) {
             logError(e, 'caelestia-gnome: could not set the wallpaper');
+            return;
         }
+        this._wallpaperProcess.wait_check_async(null, (process, result) => {
+            this._wallpaperProcess = null;
+            try {
+                process.wait_check_finish(result);
+            } catch (e) {
+                logError(e, 'caelestia-gnome: could not set the wallpaper');
+            }
+            if (this._server?.connected) // it may have changed again
+                this._applyWallpaper();
+        });
+    }
+
+    // --- The login screen's copy of the wallpaper and colours ---
+
+    _followForLogin() {
+        const state = GLib.build_filenamev([GLib.get_user_state_dir(), 'caelestia']);
+        this._loginFiles = ['wallpaper/path.txt', 'scheme.json'].map(name => {
+            const file = Gio.File.new_for_path(`${state}/${name}`);
+            const monitor = file.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+            monitor.connectObject('changed', () => this._queueLoginSync(), this);
+            return {file, monitor};
+        });
+        this._queueLoginSync();
+    }
+
+    _queueLoginSync() {
+        if (this._loginSyncId)
+            GLib.source_remove(this._loginSyncId);
+        this._loginSyncId = GLib.timeout_add_once(GLib.PRIORITY_LOW, LOGIN_SYNC_DELAY_MS, () => {
+            this._loginSyncId = 0;
+            this._syncLogin().catch(e => console.warn(`caelestia-gnome: login screen not updated: ${e.message}`));
+        });
+    }
+
+    async _syncLogin() {
+        // Made by `login-screen install`, for this user only.
+        if (GLib.access(LOGIN_DATA, 2 /* W_OK */) !== 0)
+            return;
+        const [path, scheme] = this._loginFiles.map(({file}) => file);
+        const replace = async (source, name) => {
+            const [bytes] = await source.load_contents_async(null);
+            const file = Gio.File.new_for_path(`${LOGIN_DATA}/${name}`);
+            await file.replace_contents_bytes_async(new GLib.Bytes(bytes), null, false,
+                Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+            file.set_attribute_uint32('unix::mode', 0o644, Gio.FileQueryInfoFlags.NONE, null);
+        };
+        if (scheme.query_exists(null))
+            await replace(scheme, 'scheme.json');
+        if (!path.query_exists(null))
+            return;
+        const [bytes] = await path.load_contents_async(null);
+        const wallpaper = Gio.File.new_for_path(new TextDecoder().decode(bytes).trim());
+        const info = await wallpaper.query_info_async('standard::content-type', Gio.FileQueryInfoFlags.NONE,
+            GLib.PRIORITY_LOW, null);
+        if (info.get_content_type()?.startsWith('image/')) // it can also be a video
+            await replace(wallpaper, 'wallpaper');
+    }
+
+    _unfollowForLogin() {
+        if (this._loginSyncId)
+            GLib.source_remove(this._loginSyncId);
+        this._loginSyncId = 0;
+        for (const {monitor} of this._loginFiles) {
+            monitor.disconnectObject(this);
+            monitor.cancel();
+        }
+        this._loginFiles = [];
     }
 
     // --- Window previews ---

@@ -13,6 +13,30 @@ export FONTCONFIG_FILE=$repo/.gnome/fonts.conf
 
 shell=${CAELESTIA_GNOME_SHELL:-$repo} # tests use a copy
 
+# `caelestia-gnome wallpaper [--dynamic] FILE` sets the wallpaper. A dynamic scheme gets new
+# colours from it; --dynamic switches to one if Caelestia still has its default colours.
+if [[ ${1-} == wallpaper ]]; then
+    shift
+    if [[ ${1-} == --dynamic ]]; then
+        shift
+        python3 - "${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/scheme.json" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+try:
+    scheme = json.load(open(path))
+except (OSError, ValueError):
+    scheme = {"mode": "dark", "colours": {}}
+if scheme.get("name", "caelestia") == "caelestia":
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f:
+        json.dump(scheme | {"name": "dynamic", "flavour": "tonalspot"}, f)
+    os.replace(path + ".new", path)
+PY
+    fi
+    export QT_QPA_PLATFORM=offscreen
+    exec timeout 60 caelestia-gnome-wallpaper "$1"
+fi
+
 # `caelestia-gnome ipc call drawers toggle launcher` and friends
 if [[ ${1-} == ipc ]]; then
     exec qs -p "$shell" "$@"

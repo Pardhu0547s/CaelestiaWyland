@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Makes GDM's login screen look like Caelestia's lock screen.
+# usage: sudo login-screen install | uninstall
+set -euo pipefail
+
+source=$(dirname "$(readlink -f "$0")")/../login
+uuid=caelestia-login@caelestia-dots.github.io
+extension=/usr/share/gnome-shell/extensions/$uuid
+data=/usr/local/share/caelestia-login
+settings=/etc/dconf/db/gdm.d/96-caelestia-login
+lock=/etc/dconf/db/gdm.d/locks/96-caelestia-login
+
+if [[ $EUID != 0 ]]; then
+    echo "run this with sudo" >&2
+    exit 1
+fi
+
+case ${1-} in
+install)
+    user=${SUDO_USER:?run this with sudo from your own account}
+    home=$(getent passwd "$user" | cut -d: -f6)
+    install -d "$extension" /etc/dconf/db/gdm.d/locks
+    install -m 644 -t "$extension" "$source"/{extension.js,metadata.json,style.css}
+    # The user's session updates this when the wallpaper changes. The login screen treats it
+    # as plain data: an image and a list of colours.
+    install -d -m 755 -o "$user" -g "$(id -g "$user")" "$data"
+    # As the user, so that this cannot be used to read files that only root can.
+    runuser -u "$user" -- bash -c '
+        umask 022
+        state=$1/.local/state/caelestia
+        wallpaper=$(cat "$state/wallpaper/path.txt" 2>/dev/null) &&
+            [[ $(file -bL --mime-type "$wallpaper") == image/* ]] && cat "$wallpaper" > "$2/wallpaper"
+        cat "$state/scheme.json" > "$2/scheme.json"' - "$home" "$data" ||
+        echo "note: some of your wallpaper or colours were not found; defaults are used" >&2
+    # Only this extension runs on the login screen. The lock keeps older settings of GDM's
+    # own user from winning.
+    printf '[org/gnome/shell]\nenabled-extensions=["%s"]\ndisable-user-extensions=false\n' "$uuid" > "$settings"
+    printf '/org/gnome/shell/enabled-extensions\n/org/gnome/shell/disable-user-extensions\n' > "$lock"
+    if [[ ! -e /etc/dconf/profile/gdm && ! -e /usr/share/dconf/profile/gdm ]]; then
+        echo "note: GDM has no dconf profile here, so it will not load the extension" >&2
+    fi
+    command -v restorecon > /dev/null && restorecon -RF "$extension" "$data" "$settings" "$lock"
+    dconf update
+    echo "Installed. It shows the next time you log out."
+    echo "To undo: sudo $(readlink -f "$0") uninstall"
+    ;;
+uninstall)
+    rm -rf "$extension" "$data"
+    rm -f "$settings" "$lock"
+    dconf update
+    echo "Removed. The login screen is as before."
+    ;;
+*)
+    echo "usage: sudo $0 install | uninstall" >&2
+    exit 1
+    ;;
+esac

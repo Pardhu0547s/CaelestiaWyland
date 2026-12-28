@@ -1,0 +1,40 @@
+/* @name@ stands for a colour of Caelestia's scheme, @12px@ for a length on a 630px high card. */
+.caelestia-card { background-color: @surface@; border-radius: @40px@; padding: @16px@; }
+.caelestia-column { width: @317px@; spacing: @12px@; }
+.caelestia-centre { padding-top: @34px@; }
+.caelestia-panel { background-color: @surfaceContainer@; border-radius: @28px@; padding: @24px@; spacing: @12px@; }
+
+.caelestia-clock { spacing: @12px@; }
+.caelestia-hour { color: @primary@; font-size: @120px@; font-weight: 900; }
+.caelestia-minute { color: @primary@; font-size: @60px@; font-weight: 900; }
+.caelestia-period { color: @onSurface@; background-color: @surfaceContainerHigh@; border-radius: @14px@; padding: @4px@ @14px@; font-size: @22px@; font-weight: bold; }
+.caelestia-date { color: @onSurface@; font-size: @20px@; font-weight: bold; }
+
+.caelestia-title { color: @primary@; font-size: @20px@; font-weight: bold; }
+.caelestia-fetch { color: @onSurface@; font-family: monospace; font-size: @15px@; }
+.caelestia-dots { spacing: @16px@; }
+.caelestia-dot { width: @26px@; height: @26px@; border-radius: @10px@; }
+.caelestia-message { color: @onSurface@; font-size: @18px@; }
+.caelestia-calendar { spacing-rows: @6px@; spacing-columns: @2px@; }
+.caelestia-day { color: @onSurface@; font-size: @14px@; width: @36px@; height: @28px@; text-align: center; padding-top: @8px@; border-radius: @18px@; }
+.caelestia-weekday { color: @onSurfaceVariant@; }
+.caelestia-today { color: @onPrimary@; background-color: @primary@; font-weight: bold; }
+
+.caelestia-login .login-dialog .login-dialog-prompt-layout { width: @380px@; }
+.caelestia-login .login-dialog .login-dialog-prompt-entry { background-color: @surfaceContainer@; color: @onSurface@; border-radius: 99px; }
+.caelestia-login .login-dialog .login-dialog-prompt-entry:focus { background-color: @surfaceContainerHigh@; color: @onSurface@; box-shadow: inset 0 0 0 2px @primary@ !important; }
+.caelestia-login .login-dialog .login-dialog-prompt-entry StLabel.hint-text { color: @onSurfaceVariant@; }
+.caelestia-login .login-dialog .user-widget .user-widget-label { color: @onSurface@; }
+.caelestia-login .login-dialog .user-widget .user-icon { background-color: @surfaceContainerHigh@; color: @onSurfaceVariant@; }
+.caelestia-login .login-dialog .user-widget.vertical { spacing: @10px@; }
+.caelestia-login .login-dialog .user-widget.vertical .user-icon { icon-size: @112px@; }
+.caelestia-login .login-dialog .user-widget.vertical .user-icon StIcon { icon-size: @56px@; padding: @28px@; }
+.caelestia-login .login-dialog .user-widget.vertical .user-widget-label { font-size: @22px@; margin-bottom: 0; }
+.caelestia-login .login-dialog-message { color: @onSurfaceVariant@; margin-top: @6px@; }
+.caelestia-login .login-dialog .login-dialog-message-warning { color: @error@; }
+.caelestia-login .login-dialog-user-selection-box { padding: 0; }
+.caelestia-login .login-dialog-user-list-view { width: @330px@; max-height: @250px@; }
+.caelestia-login .login-dialog-user-list-view .login-dialog-user-list .login-dialog-user-list-item { background-color: @surfaceContainer@; color: @onSurface@; border-radius: @28px@; }
+.caelestia-login .login-dialog-user-list-view .login-dialog-user-list .login-dialog-user-list-item:selected,
+.caelestia-login .login-dialog-user-list-view .login-dialog-user-list .login-dialog-user-list-item:focus { background-color: @surfaceContainerHigh@; box-shadow: inset 0 0 0 2px @primary@ !important; }
+.caelestia-login .login-dialog-not-listed-button { background-color: transparent; color: @onSurfaceVariant@; border-radius: 99px; }

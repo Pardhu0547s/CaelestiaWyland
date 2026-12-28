@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the port in a headless GNOME Shell that shares nothing with the real session.
-# usage: test-session DIR    (stop it by ending this process; state lives in DIR)
+# usage: [GREETER=1] test-session DIR    (stop it by ending this process; state lives in DIR)
 set -euo pipefail
 
 dir=$(mkdir -p "$1" && cd "$1" && pwd)
@@ -13,6 +13,7 @@ if [[ ${2-} != inner ]]; then
     ln -sfn "$repo/gnome/extension" "$dir/data/gnome-shell/extensions/caelestia-gnome@caelestia-dots.github.io"
     mkdir -p "$dir/config/caelestia"
     echo '{ "lock": { "useWallpaper": true } }' > "$dir/config/caelestia/shell.json"
+    echo '{ "theme": { "targets": { "gtk": false } } }' > "$dir/config/caelestia/config.json"
     # Never authenticate against the real account: failures would count towards its lockout.
     # This copy of the shell has PAM ask a script that only knows the password "Test1y".
     mkdir -p "$dir/shell"
@@ -26,9 +27,11 @@ if [[ ${2-} != inner ]]; then
     if [[ -n ${EXTRA_EXTENSION-} ]]; then
         ln -sfn "$HOME/.local/share/gnome-shell/extensions/$EXTRA_EXTENSION" "$dir/data/gnome-shell/extensions/"
     fi
+    ln -sfn "$repo/gnome/login" "$dir/data/gnome-shell/extensions/caelestia-login@caelestia-dots.github.io"
+    mkdir -p "$dir/login"
     helper=$dir/data/gnome-shell/extensions/test-helper@localhost
     mkdir -p "$helper"
-    echo '{"uuid":"test-helper@localhost","name":"t","description":"t","shell-version":["49","50","51"]}' > "$helper/metadata.json"
+    echo '{"uuid":"test-helper@localhost","name":"t","description":"t","shell-version":["49","50","51"],"session-modes":["user","unlock-dialog","gdm"]}' > "$helper/metadata.json"
     echo 'export default class { enable() { global.context.unsafe_mode = true; } disable() {} }' > "$helper/extension.js"
     exec env -u WAYLAND_DISPLAY -u DISPLAY -u GNOME_SETUP_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
         HOME="$dir/home" XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" \
@@ -39,28 +42,21 @@ fi
 
 echo "$DBUS_SESSION_BUS_ADDRESS" > "$dir/bus"
 gsettings set org.gnome.shell enabled-extensions \
-    "['test-helper@localhost', 'caelestia-gnome@caelestia-dots.github.io'${EXTRA_EXTENSION:+, '$EXTRA_EXTENSION'}]"
+    "['caelestia-login@caelestia-dots.github.io', 'test-helper@localhost', 'caelestia-gnome@caelestia-dots.github.io'${EXTRA_EXTENSION:+, '$EXTRA_EXTENSION'}]"
 # Dynamic workspaces renumber themselves when one becomes empty.
 gsettings set org.gnome.mutter dynamic-workspaces false
 gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
 trap 'kill $(jobs -p) 2>/dev/null; wait' EXIT
-# Locking talks to logind and GDM. A system bus of its own, on which GDM only states its
-# version, keeps that away from the real session.
+# Locking talks to logind and GDM. A system bus of its own, on which a stand-in plays
+# GDM, keeps that away from the real session.
 dbus-daemon --session --nofork --nopidfile --address="unix:path=$dir/run/system-bus" &
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$dir/run/system-bus"
 for _ in $(seq 50); do [[ -S $dir/run/system-bus ]] && break; sleep 0.1; done
-python3 - <<'PY' &
-from gi.repository import Gio, GLib
-xml = """<node><interface name="org.gnome.DisplayManager.Manager">
-<property name="Version" type="s" access="read"/></interface></node>"""
-bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
-bus.register_object("/org/gnome/DisplayManager/Manager", Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0],
-                    None, lambda *a: GLib.Variant("s", "51"), None)
-Gio.bus_own_name_on_connection(bus, "org.gnome.DisplayManager", 0, None, None)
-GLib.MainLoop().run()
-PY
+"$repo/gnome/scripts/fake-gdm" "$dir/logins" ${GREETER-} &
 gdbus wait --address "$DBUS_SYSTEM_BUS_ADDRESS" --timeout 10 org.gnome.DisplayManager 2>/dev/null || sleep 1
-gnome-shell --headless --no-x11 --wayland-display=wayland-test "${sizes[@]/#/--virtual-monitor=}" \
+args=(); [[ -n ${GREETER-} ]] && args=(--mode=gdm)
+export CAELESTIA_LOGIN_DATA=$dir/login
+gnome-shell "${args[@]}" --headless --no-x11 --wayland-display=wayland-test "${sizes[@]/#/--virtual-monitor=}" \
     > "$dir/gnome-shell.log" 2>&1 &
 for _ in $(seq 100); do [[ -S $dir/run/wayland-test ]] && break; sleep 0.1; done
 export WAYLAND_DISPLAY=wayland-test
@@ -69,6 +65,10 @@ if [[ -n ${SCALE-} ]]; then
     layout=(--logical-monitor --primary --monitor Meta-0 --scale "$SCALE")
     [[ ${#sizes[@]} -gt 1 ]] && layout+=(--logical-monitor --monitor Meta-1 --right-of Meta-0)
     until gdctl set "${layout[@]}"; do sleep 0.3; done
+fi
+if [[ -n ${GREETER-} ]]; then
+    wait -n
+    exit
 fi
 export CAELESTIA_GNOME_SHELL=$dir/shell
 RUST_LOG=${RUST_LOG:-debug} "$repo/gnome/scripts/caelestia-gnome" > "$dir/shell.log" 2>&1 &

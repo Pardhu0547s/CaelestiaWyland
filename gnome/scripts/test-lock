@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end test of the lock screen and the wallpaper. Uses a fake password, see test-session."""
+"""End-to-end test of the lock screen. Uses a fake password, see test-session."""
 from testlib import *
 
 CTRL, ALT, SHIFT, ENTER = 0xffe3, 0xffe9, 0xffe1, 0xff0d
 STATE = f"JSON.stringify([Main.screenShield.locked, {EXT}._lock.covered])"
 OPEN, COVERED, GNOME = [False, False], [True, True], [True, False]
 PASSWORD = "Test1y"
-path = dir / "state/caelestia/wallpaper/path.txt"
 
 def shot(name):
     subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
@@ -53,19 +52,6 @@ try:
     js("Main.overview.hide();1")
     check("layers have their size", lambda: ",0,0]" not in str(js(LAYERS)))
     before = js(LAYERS)
-
-    # Wallpaper
-    images = sorted(pathlib.Path("/usr/share/backgrounds/gnome").glob("*-d.jxl"))[:2]
-    def gnome_wallpaper(p):
-        for k in ("picture-uri", "picture-uri-dark"):
-            out("gsettings", "set", "org.gnome.desktop.background", k, p.as_uri())
-    check("Caelestia starts with GNOME's wallpaper", lambda: path.read_text() ==
-          js(EXT + "._settings.get_string('last-wallpaper')").removeprefix("file://"))
-    gnome_wallpaper(images[0])
-    check("changing GNOME's wallpaper changes Caelestia's", lambda: path.read_text(), str(images[0]))
-    path.write_text(str(images[1]))
-    js(f"{EXT}._applyWallpaper();1"); time.sleep(0.3)
-    check("a wallpaper chosen in Caelestia stays", lambda: path.read_text(), str(images[1]))
 
     # Locked from Caelestia. The keyboard is only plugged in after that.
     ipc("lock", "lock")

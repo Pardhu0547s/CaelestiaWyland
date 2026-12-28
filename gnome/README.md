@@ -1,13 +1,15 @@
 # Caelestia on GNOME (Wayland)
 
 Runs the unmodified Caelestia QML on GNOME Shell. Mutter has neither layer-shell nor
-Hyprland's IPC, so two pieces supply them:
+Hyprland's IPC, so the first two of these pieces supply them:
 
 - `bridge/` (Rust) starts Quickshell and proxies its Wayland connection. It implements
   `zwlr_layer_shell_v1`, `ext_session_lock_v1`, `hyprland_focus_grab_v1` and
   `hyprland_global_shortcuts_v1`, serves Hyprland's IPC sockets, and doubles as `hyprctl`.
 - `extension/` (GNOME Shell) does what only the compositor can: placing the surfaces,
   reserving space, focus, shortcuts, and reporting windows and workspaces.
+- `wallpaper/` (C++) sets a wallpaper through Caelestia's library, which computes the colours.
+- `login/` (GNOME Shell) is the login screen.
 
 Apps launched from the shell connect to GNOME directly, not through the bridge.
 
@@ -37,8 +39,15 @@ The overview stays on Super+S. Keys and behaviour are GSettings in
 
 `caelestia-gnome ipc call drawers toggle dashboard` works for scripts.
 
-Caelestia uses GNOME's wallpaper. One chosen in Caelestia stays until GNOME's is changed; the
-setting `follow-wallpaper` turns this off.
+## Wallpaper and colours
+
+Caelestia uses GNOME's wallpaper and takes its colours from it. A wallpaper chosen in Caelestia
+stays until GNOME's is changed; the setting `follow-wallpaper` turns this off. Type `>scheme` in
+the launcher for other colours.
+
+Caelestia can also colour other apps (GTK, Qt, terminals, btop and more) by overwriting their
+theme files. `install` turns that off; `theme.targets` in `~/.config/caelestia/config.json` has
+a switch for each.
 
 ## Lock screen
 
@@ -52,6 +61,17 @@ use GNOME's, put `{ "lock": { "enabled": false } }` in `~/.config/caelestia/shel
 Any program running as you could ask GNOME to unlock through the extension's socket. The same
 is true of `loginctl unlock-session`.
 
+## Login screen
+
+    sudo gnome/scripts/login-screen install      # or uninstall
+
+This gives GDM's login screen the look of the lock screen, with your wallpaper and colours. GDM
+still lists the users and checks the password. If the extension fails, its plain login screen is
+left. Should you ever be stuck there, press Ctrl+Alt+F3, log in, and run it with `uninstall`.
+
+It replaces other extensions on the login screen. Your wallpaper is copied to
+`/usr/local/share/caelestia-login`, which every user of the computer can read.
+
 ## Not available on GNOME
 
 - Caelestia's screenshot and region tools (use Print).
@@ -62,3 +82,4 @@ is true of `loginctl unlock-session`.
     cargo test --manifest-path gnome/bridge/Cargo.toml
     gnome/scripts/test-run     # headless GNOME; does not touch your session
     gnome/scripts/test-lock    # the lock screen, with a fake password
+    gnome/scripts/test-login   # colours and the login screen, with a fake GDM

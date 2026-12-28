@@ -25,6 +25,10 @@
       <default>''</default>
       <summary>The GNOME wallpaper that was last applied to Caelestia</summary>
     </key>
+    <key name="colours-set-up" type="b">
+      <default>false</default>
+      <summary>Whether Caelestia was switched to colours from the wallpaper once</summary>
+    </key>
     <key name="launcher" type="as">
       <default>[]</default>
       <summary>Toggle the launcher</summary>
