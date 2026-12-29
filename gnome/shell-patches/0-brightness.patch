@@ -1,0 +1,89 @@
+--- a/services/Brightness.qml
++++ b/services/Brightness.qml
+@@ -3,6 +3,7 @@
+ 
+ import QtQuick
+ import Quickshell
++import Quickshell.Hyprland
+ import Quickshell.Io
+ import Caelestia.Config
+ import qs.components.misc
+@@ -65,6 +66,19 @@
+         ddcProc.running = true;
+     }
+ 
++    // On GNOME the extension reports every backlight change, such as the brightness keys
++    Connections {
++        function onRawEvent(event: HyprlandEvent): void {
++            if (event.name !== "gnomebrightness")
++                return;
++            const values = JSON.parse(event.data) ?? {};
++            for (const m of root.monitors)
++                m.applyReported(values[m.modelData.name]);
++        }
++
++        target: Hyprland
++    }
++
+     Variants {
+         id: variants
+ 
+@@ -180,8 +194,12 @@
+                         const val = parseInt(text.trim());
+                         monitor.brightness = val / 101;
+                     } else {
+-                        const [, , , cur, max] = text.split(" ");
+-                        monitor.brightness = parseInt(cur) / parseInt(max);
++                        if (monitor.isDdc) {
++                            const [, , , cur, max] = text.split(" ");
++                            monitor.brightness = parseInt(cur) / parseInt(max);
++                        } else {
++                            monitor.applyReported(JSON.parse(text)?.[monitor.modelData.name]);
++                        }
+                     }
+                 }
+             }
+@@ -197,6 +215,21 @@
+             }
+         }
+ 
++        // While the slider moves, reports still describe slightly older values
++        property real reported: NaN
++        readonly property Timer settle: Timer {
++            interval: 300
++            onTriggered: monitor.applyReported(monitor.reported)
++        }
++
++        function applyReported(value: var): void {
++            if (isDdc || isAppleDisplay || typeof value !== "number" || isNaN(value))
++                return;
++            reported = value;
++            if (!settle.running)
++                brightness = value;
++        }
++
+         function setBrightness(value: real): void {
+             value = Math.max(0, Math.min(1, value));
+             const rounded = Math.round(value * 100);
+@@ -214,8 +247,10 @@
+                 Quickshell.execDetached(["asdbctl", "set", rounded]);
+             else if (isDdc)
+                 Quickshell.execDetached(["ddcutil", "-b", busNum, "setvcp", "10", rounded]);
+-            else
+-                Quickshell.execDetached(["brightnessctl", "s", `${rounded}%`]);
++            else {
++                Quickshell.execDetached(["hyprctl", "setbrightness", modelData.name, value.toFixed(3)]);
++                settle.restart();
++            }
+ 
+             if (isDdc)
+                 timer.restart();
+@@ -227,7 +262,7 @@
+             else if (isDdc)
+                 initProc.command = ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"];
+             else
+-                initProc.command = ["sh", "-c", "echo a b c $(brightnessctl g) $(brightnessctl m)"];
++                initProc.command = ["hyprctl", "-j", "brightness"];
+ 
+             initProc.running = true;
+         }

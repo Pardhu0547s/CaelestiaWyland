@@ -1,0 +1,99 @@
+{
+    "general": {
+        "idle": {
+            "timeouts": []
+        },
+        "apps": {
+            "terminal": [
+                "foot"
+            ],
+            "audio": [
+                "gnome-control-center",
+                "sound"
+            ],
+            "playback": [
+                "xdg-open"
+            ],
+            "explorer": [
+                "nautilus"
+            ]
+        }
+    },
+    "lock": {
+        "enabled": false
+    },
+    "session": {
+        "icons": {
+            "hibernate": "bedtime"
+        },
+        "commands": {
+            "logout": [
+                "gnome-session-quit",
+                "--logout"
+            ],
+            "shutdown": [
+                "gnome-session-quit",
+                "--power-off"
+            ],
+            "reboot": [
+                "gnome-session-quit",
+                "--reboot"
+            ],
+            "hibernate": [
+                "suspend"
+            ]
+        }
+    },
+    "utilities": {
+        "cards": {
+            "recorder": false
+        },
+        "quickToggles": [
+            {
+                "id": "wifi",
+                "enabled": true
+            },
+            {
+                "id": "bluetooth",
+                "enabled": true
+            },
+            {
+                "id": "mic",
+                "enabled": true
+            },
+            {
+                "id": "settings",
+                "enabled": true
+            },
+            {
+                "id": "gameMode",
+                "enabled": false
+            },
+            {
+                "id": "wallpaperPlaying",
+                "enabled": true
+            },
+            {
+                "id": "dnd",
+                "enabled": true
+            },
+            {
+                "id": "vpn",
+                "enabled": false
+            }
+        ]
+    },
+    "launcher": {
+        "hiddenApps": [
+            "vim"
+        ]
+    },
+    "background": {
+        "desktopClock": {
+            "enabled": true
+        },
+        "visualiser": {
+            "enabled": true
+        }
+    }
+}

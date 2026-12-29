@@ -18,6 +18,10 @@ https://github.com/user-attachments/assets/0840f496-575c-4ca6-83a8-87bb01a85c5f
 - Window manager: [`Hyprland`](https://hypr.land)
 - Dots: [`caelestia`][dots-repo]
 
+## GNOME
+
+This fork can also run inside a GNOME Wayland session. See [`gnome/README.md`](gnome/README.md).
+
 ## Installation
 
 > [!NOTE]

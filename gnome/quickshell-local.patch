@@ -1,0 +1,130 @@
+diff --git a/src/core/iconimageprovider.cpp b/src/core/iconimageprovider.cpp
+index 1dbe3e7..cf6d143 100644
+--- a/src/core/iconimageprovider.cpp
++++ b/src/core/iconimageprovider.cpp
+@@ -4,6 +4,7 @@
+ #include <qcolor.h>
+ #include <qicon.h>
+ #include <qlogging.h>
++#include <qmutex.h>
+ #include <qpainter.h>
+ #include <qpixmap.h>
+ #include <qsize.h>
+@@ -11,6 +12,11 @@
+ 
+ QPixmap
+ IconImageProvider::requestPixmap(const QString& id, QSize* size, const QSize& requestedSize) {
++	// Called from both the GUI thread and Qt's pixmap reader thread. QIcon::fromTheme returns
++	// icons sharing one cached engine, and QSvgIconEngine is not thread safe.
++	static QMutex mutex;
++	const QMutexLocker locker(&mutex);
++
+ 	QString iconName;
+ 	QString fallbackName;
+ 	QString path;
+diff --git a/src/launch/launch.cpp b/src/launch/launch.cpp
+index 3044d46..3d74ac1 100644
+--- a/src/launch/launch.cpp
++++ b/src/launch/launch.cpp
+@@ -175,6 +175,12 @@ int launch(const LaunchArgs& args, char** argv) {
+ 
+ 	Common::INITIAL_ENVIRONMENT = QProcessEnvironment::systemEnvironment();
+ 
++	// Variables meant for this process only. Above all WAYLAND_SOCKET: programs that inherit it
++	// cannot connect to the compositor and fall back to X11.
++	for (const auto& name: qEnvironmentVariable("QS_PRIVATE_ENV").split(',', Qt::SkipEmptyParts)) {
++		Common::INITIAL_ENVIRONMENT.remove(name);
++	}
++
+ 	if (!pragmas.useSystemStyle) {
+ 		qunsetenv("QT_STYLE_OVERRIDE");
+ 		qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+diff --git a/src/wayland/hyprland/ipc/connection.cpp b/src/wayland/hyprland/ipc/connection.cpp
+index c288426..7596a8b 100644
+--- a/src/wayland/hyprland/ipc/connection.cpp
++++ b/src/wayland/hyprland/ipc/connection.cpp
+@@ -658,11 +658,21 @@ HyprlandWorkspace* HyprlandIpc::findWorkspaceByName(
+ }
+ 
+ void HyprlandIpc::refreshWorkspaces(bool canCreate) {
+-	if (this->requestingWorkspaces) return;
++	if (this->requestingWorkspaces) {
++		// The pending reply may predate the change that caused this call
++		this->repeatWorkspaces = true;
++		this->repeatWorkspacesCreate |= canCreate;
++		return;
++	}
+ 	this->requestingWorkspaces = true;
+ 
+ 	this->makeRequest("j/workspaces", [this, canCreate](bool success, const QByteArray& resp) {
+ 		this->requestingWorkspaces = false;
++		if (this->repeatWorkspaces) {
++			auto create = this->repeatWorkspacesCreate;
++			this->repeatWorkspaces = this->repeatWorkspacesCreate = false;
++			this->refreshWorkspaces(create);
++		}
+ 		if (!success) return;
+ 
+ 		qCDebug(logHyprlandIpc) << "Parsing workspaces response";
+@@ -747,11 +757,19 @@ HyprlandToplevel* HyprlandIpc::findToplevelByAddress(quint64 address, bool creat
+ }
+ 
+ void HyprlandIpc::refreshToplevels() {
+-	if (this->requestingToplevels) return;
++	if (this->requestingToplevels) {
++		// The pending reply may predate the change that caused this call
++		this->repeatToplevels = true;
++		return;
++	}
+ 	this->requestingToplevels = true;
+ 
+ 	this->makeRequest("j/clients", [this](bool success, const QByteArray& resp) {
+ 		this->requestingToplevels = false;
++		if (this->repeatToplevels) {
++			this->repeatToplevels = false;
++			this->refreshToplevels();
++		}
+ 		if (!success) return;
+ 
+ 		qCDebug(logHyprlandIpc) << "Parsing j/clients response";
+@@ -843,11 +861,21 @@ void HyprlandIpc::onFocusedMonitorDestroyed() {
+ }
+ 
+ void HyprlandIpc::refreshMonitors(bool canCreate) {
+-	if (this->requestingMonitors) return;
++	if (this->requestingMonitors) {
++		// The pending reply may predate the change that caused this call
++		this->repeatMonitors = true;
++		this->repeatMonitorsCreate |= canCreate;
++		return;
++	}
+ 	this->requestingMonitors = true;
+ 
+ 	this->makeRequest("j/monitors", [this, canCreate](bool success, const QByteArray& resp) {
+ 		this->requestingMonitors = false;
++		if (this->repeatMonitors) {
++			auto create = this->repeatMonitorsCreate;
++			this->repeatMonitors = this->repeatMonitorsCreate = false;
++			this->refreshMonitors(create);
++		}
+ 		if (!success) return;
+ 
+ 		this->monitorsRequested = true;
+diff --git a/src/wayland/hyprland/ipc/connection.hpp b/src/wayland/hyprland/ipc/connection.hpp
+index 17959c1..f442c72 100644
+--- a/src/wayland/hyprland/ipc/connection.hpp
++++ b/src/wayland/hyprland/ipc/connection.hpp
+@@ -141,8 +141,13 @@ private:
+ 	QString mEventSocketPath;
+ 	bool valid = false;
+ 	bool requestingMonitors = false;
++	bool repeatMonitors = false;
++	bool repeatMonitorsCreate = false;
+ 	bool requestingWorkspaces = false;
++	bool repeatWorkspaces = false;
++	bool repeatWorkspacesCreate = false;
+ 	bool requestingToplevels = false;
++	bool repeatToplevels = false;
+ 	bool monitorsRequested = false;
+ 
+ 	ObjectModel<HyprlandMonitor> mMonitors {this};
