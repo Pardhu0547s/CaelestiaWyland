@@ -2,6 +2,20 @@
 """End-to-end test of following GNOME's wallpaper."""
 from testlib import *
 
+def picture_file(path, colour):
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    image = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 640, 400)
+    image.fill(colour)
+    image.savev(str(path), "png", [], [])
+
+# For the launcher: number 6 is blue, the others are red.
+wallpapers = dir / "home/Pictures/Wallpapers"
+wallpapers.mkdir(parents=True)
+for i in range(12):
+    picture_file(wallpapers / f"w{i:02}.png", 0x0000ffff if i == 6 else 0xff0000ff)
+
 session = start()
 app = None
 try:
@@ -12,12 +26,7 @@ try:
     # Files and the image viewer overwrite one file, so that the setting stays the same.
     picture = dir / "config/background"
     def paint(colour):
-        import gi
-        gi.require_version("GdkPixbuf", "2.0")
-        from gi.repository import GdkPixbuf
-        image = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 640, 400)
-        image.fill(colour)
-        image.savev(str(dir / "picture.png"), "png", [], [])
+        picture_file(dir / "picture.png", colour)
         picture.write_bytes((dir / "picture.png").read_bytes())
     def shown():
         subprocess.run([here / "test-shot", dir, dir / "wallpaper.png"])
@@ -44,6 +53,44 @@ try:
     check("a damaged file keeps the wallpaper", shown, ["red"])
     check("its copy is still there", lambda: pathlib.Path(
         (dir / "state/caelestia/wallpaper/path.txt").read_text()).exists())
+
+    setting = lambda: [out("gsettings", "get", "org.gnome.desktop.background", n).strip().strip("'")
+                       for n in ("picture-uri", "picture-uri-dark")]
+    chosen = lambda: pathlib.Path((dir / "state/caelestia/wallpaper/path.txt").read_text()).name
+    before = setting()
+    def pick():
+        """Opens the wallpapers in the launcher, with none of them selected."""
+        move(W // 2, H // 3); time.sleep(1) # Caelestia has to notice the new pointer first
+        key(SUPER); time.sleep(1.5)
+        for c in ">wallpaper ":
+            key(ord(c))
+        time.sleep(1.5); move(W // 2, H - 220); time.sleep(0.2); move(W // 2 + 5, H - 200); time.sleep(0.4)
+    def scroll(call, times):
+        for _ in range(times):
+            js("(()=>{const C=imports.gi.Clutter,t=imports.gi.GLib.get_monotonic_time();_p." + call + "})();1")
+        time.sleep(1)
+    pick()
+    scroll("notify_discrete_scroll(t,C.ScrollDirection.DOWN,C.ScrollSource.WHEEL)", 3)
+    scroll("notify_scroll_continuous(t,7,0,C.ScrollSource.FINGER,0)", 24)
+    check("looking through wallpapers leaves GNOME's alone", setting, before)
+    key(0xff0d)
+    check("the wheel and a sideways swipe reach the sixth wallpaper", chosen, "w06.png", timeout=8)
+    check("GNOME gets the wallpaper chosen in Caelestia", setting, [(wallpapers / "w06.png").as_uri()] * 2)
+    check("it is on screen", shown, ["blue"])
+    time.sleep(2)
+    check("and stays", lambda: [chosen(), *shown()], ["w06.png", "blue"])
+    paint(0xff0000ff)
+    for name in ("picture-uri", "picture-uri-dark"):
+        out("gsettings", "set", "org.gnome.desktop.background", name, picture.as_uri())
+    check("GNOME's settings can still change it", shown, ["red"], timeout=12)
+    check("and keep their file", setting, before)
+    pick(); click(W // 2 + 25 + 305, H - 83); time.sleep(1); key(0xff0d)
+    check("the end of the scroll bar is the last wallpaper", chosen, "w11.png", timeout=8)
+    check("GNOME gets that one, too", setting, [(wallpapers / "w11.png").as_uri()] * 2)
+    for name in ("picture-uri", "picture-uri-dark"):
+        out("gsettings", "set", "org.gnome.desktop.background", name, picture.as_uri())
+    check("GNOME's wallpaper is back", lambda: chosen().startswith("wallpaper-"), timeout=12)
+
     (dir / "win.mjs").write_text(WINDOW.replace("#f00", "#00f"))
     app = subprocess.Popen(["gjs", "-m", dir / "win.mjs"], env=env())
     check("a window opens", lambda: js(FOCUS), "Test, window")

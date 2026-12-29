@@ -224,6 +224,8 @@ export default class CaelestiaExtension extends Extension {
         this._interfaceSettings.disconnectObject(this);
         this._wallpaperSettings = this._interfaceSettings = null;
         this._watchWallpaper(null);
+        this._choiceMonitor.cancel();
+        this._choiceMonitor = this._choice = null;
         if (this._stateSource)
             GLib.source_remove(this._stateSource);
         this._stateSource = 0;
@@ -257,6 +259,7 @@ export default class CaelestiaExtension extends Extension {
         this._sendState();
         this._lock.report();
         this._applyWallpaper();
+        this._adoptWallpaper();
 
         for (const name of KEYBINDINGS) {
             Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
@@ -689,6 +692,50 @@ export default class CaelestiaExtension extends Extension {
         this._wallpaperSettings.connectObject(
             'changed::picture-uri', changed, 'changed::picture-uri-dark', changed, this);
         this._interfaceSettings.connectObject('changed::color-scheme', changed, this);
+        this._choice = Gio.File.new_for_path(GLib.build_filenamev(
+            [GLib.get_user_state_dir(), 'caelestia', 'wallpaper', 'path.txt']));
+        this._choiceMonitor = this._choice.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+        this._choiceMonitor.connect('changed', () => this._adoptWallpaper());
+    }
+
+    /** Makes a wallpaper that was chosen in Caelestia GNOME's own one, too. */
+    _adoptWallpaper() {
+        if (!this._server?.connected || !this._settings.get_boolean('follow-wallpaper') || this._wallpaperProcess)
+            return;
+        let path;
+        try {
+            path = new TextDecoder().decode(this._choice.load_contents(null)[1]).trim();
+        } catch {
+            return; // none was chosen yet
+        }
+        // Not one that came from GNOME, as it is or as a copy.
+        if (!path || path === this._sentWallpaper ||
+            path.startsWith(GLib.build_filenamev([GLib.get_user_state_dir(), 'caelestia-gnome', ''])))
+            return;
+        const file = Gio.File.new_for_path(path);
+        const modified = this._modified(file);
+        const uri = file.get_uri();
+        if (!modified || !Gio.content_type_guess(path, null)[0]?.startsWith('image/'))
+            return; // GNOME cannot show videos
+        this._sentWallpaper = path;
+        const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
+        const keys = ['picture-uri', 'picture-uri-dark'];
+        const dark = this._interfaceSettings.get_string('color-scheme') === 'prefer-dark';
+        if (settings.get_string(keys[Number(dark)]) === uri)
+            return;
+        this._settings.set_string('last-wallpaper', `${uri} ${modified}`);
+        settings.delay(); // both at once, so that no mixture is applied to Caelestia
+        keys.forEach(key => settings.set_string(key, uri));
+        settings.apply();
+    }
+
+    _modified(file) {
+        try {
+            return file.query_info('time::modified,time::modified-usec', Gio.FileQueryInfoFlags.NONE, null)
+                .get_modification_date_time().to_utc().format('%s.%f');
+        } catch {
+            return null; // It is being replaced, or gone.
+        }
     }
 
     /** Files and the image viewer overwrite one file, which leaves the settings as they are. */
@@ -731,19 +778,13 @@ export default class CaelestiaExtension extends Extension {
         const path = uri ? Gio.File.new_for_uri(uri).get_path() : null;
         this._watchWallpaper(path);
         const first = !this._settings.get_boolean('colours-set-up');
-        let modified = null;
-        try {
-            const info = path && Gio.File.new_for_path(path).query_info(
-                'time::modified,time::modified-usec', Gio.FileQueryInfoFlags.NONE, null);
-            modified = info?.get_modification_date_time()?.to_utc().format('%s.%f');
-        } catch {
-            // It is being replaced, or gone.
-        }
+        const modified = path && this._modified(Gio.File.new_for_path(path));
         const wallpaper = `${uri} ${modified}`;
         if (!modified || (!first && wallpaper === this._settings.get_string('last-wallpaper')))
             return;
         this._settings.set_string('last-wallpaper', wallpaper);
         this._settings.set_boolean('colours-set-up', true);
+        this._sentWallpaper = path;
         try {
             // `..` leads out of the symlink that `install` made, into the repository.
             this._wallpaperProcess = Gio.Subprocess.new(
@@ -760,8 +801,10 @@ export default class CaelestiaExtension extends Extension {
             } catch (e) {
                 logError(e, 'caelestia-gnome: could not set the wallpaper');
             }
-            if (this._server?.connected) // it may have changed again
+            if (this._server?.connected) { // it may have changed again
                 this._applyWallpaper();
+                this._adoptWallpaper();
+            }
         });
     }
 
