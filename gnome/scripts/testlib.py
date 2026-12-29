@@ -93,12 +93,12 @@ CLONES = f"""JSON.stringify((()=>{{const b=[...{EXT}._backgrounds]; const a=Main
         Math.abs(s.width/s.height-a.width/a.height)<0.02]}})())"""
 
 def colours(png, x1, x2):
-    """The pure colours in a strip of a screenshot, from top to bottom."""
+    """The pure colours in a strip of the first monitor, from top to bottom."""
     import gi
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import GdkPixbuf
     p = GdkPixbuf.Pixbuf.new_from_file(str(png))
-    data, k = memoryview(p.get_pixels()), p.get_width() / W
+    data, k = memoryview(p.get_pixels()), float(os.environ.get("SCALE", 1))
     found = []
     for y in range(p.get_height()):
         for x in range(int(x1 * k), int(x2 * k), 8):
@@ -116,9 +116,10 @@ def finish(session):
     os.killpg(session.pid, signal.SIGTERM)
     session.wait()
 
-def report():
+def report(expected=None):
+    """Fails on errors in the log too, except for those that contain the expected text."""
     errors = [l for l in (dir / "gnome-shell.log").read_text().splitlines()
-              if "JS ERROR" in l or "caelestia-gnome:" in l]
+              if ("JS ERROR" in l or "caelestia-gnome:" in l) and not (expected and expected in l)]
     for line in errors:
         print("LOG  ", line)
     print(f"{failures} failed; logs and screenshots in {dir}")

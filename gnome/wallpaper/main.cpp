@@ -6,6 +6,14 @@
 #include <caelestia/wallpaper/wallpaper.hpp>
 
 #include <cstdio>
+#include <cstdlib>
+
+// By now the wallpaper and colours are saved. A normal exit destroys Qt's database code while
+// Caelestia's cache thread may still be using it, which crashes.
+[[noreturn]] static void quit(int status) {
+    std::fflush(nullptr);
+    std::_Exit(status);
+}
 
 int main(int argc, char* argv[]) {
     const QGuiApplication app(argc, argv);
@@ -17,11 +25,11 @@ int main(int argc, char* argv[]) {
         const auto smart = caelestia::config::Config::instance().scheme().smart();
         caelestia::wallpaper::set(QString::fromLocal8Bit(argv[1]), smart)
             .then(qApp, [] {
-                QCoreApplication::exit(0);
+                quit(0);
             })
             .onFailed(qApp, [](const std::exception& e) {
                 std::fprintf(stderr, "%s\n", e.what());
-                QCoreApplication::exit(1);
+                quit(1);
             });
     });
     return QCoreApplication::exec();

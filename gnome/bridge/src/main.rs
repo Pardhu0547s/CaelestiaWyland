@@ -101,6 +101,10 @@ enum FromExtension {
     Quit,
 }
 
+/// GNOME restarts extensions at once while it locks. One that stays away was turned off, but
+/// its message about that got lost, for example because this program was just reconnecting.
+const GONE_AFTER: Duration = Duration::from_secs(3);
+
 /// Connection to the extension, re-established when GNOME restarts the extension.
 struct Extension {
     path: PathBuf,
@@ -136,7 +140,8 @@ impl Extension {
             match stream.write(&self.output) {
                 Ok(n) => drop(self.output.drain(..n)),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => return,
-                Err(_) => return self.stream = None,
+                // Closed, but its last message may still be waiting for `receive`.
+                Err(_) => return self.output.clear(),
             }
         }
     }
@@ -175,6 +180,15 @@ impl Extension {
             })
             .collect()
     }
+}
+
+fn stop(shell: &mut Child) -> Result<ExitCode, Error> {
+    rustix::process::kill_process(
+        rustix::process::Pid::from_child(shell),
+        rustix::process::Signal::TERM,
+    )?;
+    shell.wait()?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The two sockets Hyprland clients expect in `$XDG_RUNTIME_DIR/hypr/<signature>`.
@@ -317,6 +331,7 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
     let mut wl: Option<(Rc<State>, Child)> = None;
     let started = Instant::now();
     let mut warned = false;
+    let mut last_connected = Instant::now();
 
     loop {
         if let Some((_, child)) = &mut wl
@@ -330,6 +345,14 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
         if ext.try_connect() {
             log::info!("connected to the GNOME extension");
             ctx.borrow_mut().resync();
+        }
+        if ext.stream.is_some() {
+            last_connected = Instant::now();
+        } else if let Some((_, child)) = &mut wl
+            && last_connected.elapsed() >= GONE_AFTER
+        {
+            log::info!("the extension is gone, stopping the shell");
+            return stop(child);
         }
         if ext.stream.is_none() && wl.is_none() && !warned && started.elapsed().as_secs() >= 3 {
             warned = true;
@@ -399,11 +422,7 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
                 FromExtension::Quit => {
                     log::info!("extension disabled, stopping the shell");
                     if let Some((_, child)) = &mut wl {
-                        rustix::process::kill_process(
-                            rustix::process::Pid::from_child(child),
-                            rustix::process::Signal::TERM,
-                        )?;
-                        child.wait()?;
+                        return stop(child);
                     }
                     return Ok(ExitCode::SUCCESS);
                 }
@@ -428,5 +447,28 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
             child.wait()?;
             return Ok(ExitCode::FAILURE);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quit_survives_a_failed_write() {
+        let (stream, mut extension) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let mut ext = Extension {
+            path: PathBuf::new(),
+            stream: Some(stream),
+            input: vec![],
+            output: b"{}\n".to_vec(),
+            retry: Instant::now(),
+        };
+        extension.write_all(b"{\"t\":\"quit\"}\n").unwrap();
+        drop(extension);
+        ext.flush();
+        assert!(matches!(ext.receive()[..], [FromExtension::Quit]));
+        assert!(ext.stream.is_none());
     }
 }

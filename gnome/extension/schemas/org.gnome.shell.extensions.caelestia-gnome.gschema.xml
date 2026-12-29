@@ -23,7 +23,7 @@
     </key>
     <key name="last-wallpaper" type="s">
       <default>''</default>
-      <summary>The GNOME wallpaper that was last applied to Caelestia</summary>
+      <summary>The GNOME wallpaper that was last applied to Caelestia, and when its file was changed</summary>
     </key>
     <key name="colours-set-up" type="b">
       <default>false</default>

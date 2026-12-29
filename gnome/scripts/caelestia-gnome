@@ -34,7 +34,26 @@ if scheme.get("name", "caelestia") == "caelestia":
 PY
     fi
     export QT_QPA_PLATFORM=offscreen
-    exec timeout 60 caelestia-gnome-wallpaper "$1"
+    file=$1
+    state=${XDG_STATE_HOME:-$HOME/.local/state}
+    copies=$state/caelestia-gnome
+    current=$(cat "$state/caelestia/wallpaper/path.txt" 2>/dev/null || true)
+    # Caelestia knows pictures by their path. GNOME's apps overwrite one file with each new
+    # wallpaper, so give it a copy with a name of its own.
+    if [[ $file == "${XDG_CONFIG_HOME:-$HOME/.config}/background" || $file == "$current" ]]; then
+        mkdir -p "$copies"
+        copy=$copies/wallpaper-$(date +%s%N)
+        cp -- "$file" "$copy"
+        file=$copy
+    fi
+    status=0
+    timeout 60 caelestia-gnome-wallpaper "$file" || status=$?
+    # Whatever happened, keep the copy that Caelestia shows.
+    current=$(cat "$state/caelestia/wallpaper/path.txt" 2>/dev/null || true)
+    for copy in "$copies"/wallpaper-*; do
+        [[ $copy == "$current" ]] || rm -f -- "$copy"
+    done
+    exit "$status"
 fi
 
 # `caelestia-gnome colours IMAGE` prints the scheme for an image, and changes nothing

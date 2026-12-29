@@ -42,7 +42,7 @@ The overview stays on Super+S. Keys and behaviour are GSettings in
 ## Wallpaper and colours
 
 Caelestia uses GNOME's wallpaper and takes its colours from it. A wallpaper chosen in Caelestia
-stays until GNOME's is changed; the setting `follow-wallpaper` turns this off. Type `>scheme` in
+stays until GNOME's is changed, also if an app overwrites the picture's file; the setting `follow-wallpaper` turns this off. Type `>scheme` in
 the launcher for other colours.
 
 Caelestia can also colour other apps (GTK, Qt, terminals, btop and more) by overwriting their
@@ -81,5 +81,6 @@ It replaces other extensions on the login screen.
 
     cargo test --manifest-path gnome/bridge/Cargo.toml
     gnome/scripts/test-run     # headless GNOME; does not touch your session
+    gnome/scripts/test-wallpaper
     gnome/scripts/test-lock    # the lock screen, with a fake password
     gnome/scripts/test-login   # colours and the login screen, with a fake GDM

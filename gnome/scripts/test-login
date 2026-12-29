@@ -47,7 +47,7 @@ try:
         for k in ("picture-uri", "picture-uri-dark"):
             out("gsettings", "set", "org.gnome.desktop.background", k, p.as_uri())
     check("Caelestia starts with GNOME's wallpaper", lambda: path.read_text() ==
-          js(EXT + "._settings.get_string('last-wallpaper')").removeprefix("file://"))
+          js(EXT + "._settings.get_string('last-wallpaper')").removeprefix("file://").rpartition(" ")[0])
     check("colours come from the wallpaper", lambda: scheme()["name"], "dynamic")
     seen = [primary()]
     for image in images:

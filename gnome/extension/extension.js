@@ -23,6 +23,7 @@ const KEYBINDINGS = [
     'launcher', 'showall', 'dashboard', 'sidebar', 'utilities', 'session', 'nexus',
 ];
 const BACKGROUND_NAMESPACE = 'caelestia-background';
+const WALLPAPER_DELAY_MS = 500;
 // zwlr_layer_shell_v1.layer
 const LAYER_BOTTOM = 1;
 const LAYER_OVERLAY = 3;
@@ -219,6 +220,7 @@ export default class CaelestiaExtension extends Extension {
         this._wallpaperSettings.disconnectObject(this);
         this._interfaceSettings.disconnectObject(this);
         this._wallpaperSettings = this._interfaceSettings = null;
+        this._watchWallpaper(null);
         if (this._stateSource)
             GLib.source_remove(this._stateSource);
         this._stateSource = 0;
@@ -646,6 +648,37 @@ export default class CaelestiaExtension extends Extension {
         this._interfaceSettings.connectObject('changed::color-scheme', changed, this);
     }
 
+    /** Files and the image viewer overwrite one file, which leaves the settings as they are. */
+    _watchWallpaper(path) {
+        if (path === (this._wallpaperPath ?? null))
+            return;
+        this._wallpaperPath = path;
+        this._wallpaperMonitor?.cancel();
+        this._wallpaperMonitor = null;
+        if (this._wallpaperSource)
+            GLib.source_remove(this._wallpaperSource);
+        this._wallpaperSource = 0;
+        if (!path)
+            return;
+        try {
+            this._wallpaperMonitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, null);
+        } catch (e) {
+            logError(e, 'caelestia-gnome: could not watch the wallpaper');
+            return;
+        }
+        this._wallpaperMonitor.connect('changed', () => {
+            // Wait until it is written completely.
+            if (this._wallpaperSource)
+                GLib.source_remove(this._wallpaperSource);
+            this._wallpaperSource = GLib.timeout_add(GLib.PRIORITY_DEFAULT, WALLPAPER_DELAY_MS, () => {
+                this._wallpaperSource = 0;
+                if (this._server?.connected)
+                    this._applyWallpaper();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+    }
+
     /** Applies each change once, so that a wallpaper or colours chosen in Caelestia stay. */
     _applyWallpaper() {
         if (!this._settings.get_boolean('follow-wallpaper') || this._wallpaperProcess)
@@ -653,10 +686,20 @@ export default class CaelestiaExtension extends Extension {
         const dark = this._interfaceSettings.get_string('color-scheme') === 'prefer-dark';
         const uri = this._wallpaperSettings.get_string(dark ? 'picture-uri-dark' : 'picture-uri');
         const path = uri ? Gio.File.new_for_uri(uri).get_path() : null;
+        this._watchWallpaper(path);
         const first = !this._settings.get_boolean('colours-set-up');
-        if (!path || (!first && uri === this._settings.get_string('last-wallpaper')))
+        let modified = null;
+        try {
+            const info = path && Gio.File.new_for_path(path).query_info(
+                'time::modified,time::modified-usec', Gio.FileQueryInfoFlags.NONE, null);
+            modified = info?.get_modification_date_time()?.to_utc().format('%s.%f');
+        } catch {
+            // It is being replaced, or gone.
+        }
+        const wallpaper = `${uri} ${modified}`;
+        if (!modified || (!first && wallpaper === this._settings.get_string('last-wallpaper')))
             return;
-        this._settings.set_string('last-wallpaper', uri);
+        this._settings.set_string('last-wallpaper', wallpaper);
         this._settings.set_boolean('colours-set-up', true);
         try {
             // `..` leads out of the symlink that `install` made, into the repository.

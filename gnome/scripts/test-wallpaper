@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""End-to-end test of following GNOME's wallpaper."""
+from testlib import *
+
+session = start()
+try:
+    check("shell maps its layers", lambda: js(
+        "global.display.list_all_windows().filter(w=>w.get_title()?.startsWith('caelestia-gnome-layer')).length>=6"), timeout=25)
+    js("Main.overview.hide();1")
+
+    # Files and the image viewer overwrite one file, so that the setting stays the same.
+    picture = dir / "config/background"
+    def paint(colour):
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        image = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 640, 400)
+        image.fill(colour)
+        image.savev(str(dir / "picture.png"), "png", [], [])
+        picture.write_bytes((dir / "picture.png").read_bytes())
+    def shown():
+        subprocess.run([here / "test-shot", dir, dir / "wallpaper.png"])
+        return colours(dir / "wallpaper.png", W - 300, W - 100)
+    hue = lambda: (lambda c: "red" if int(c[:2], 16) > int(c[4:], 16) else "blue")(
+        json.loads((dir / "state/caelestia/scheme.json").read_text())["colours"]["primary"])
+    paint(0xff0000ff)
+    for name in ("picture-uri", "picture-uri-dark"):
+        out("gsettings", "set", "org.gnome.desktop.background", name, picture.as_uri())
+    check("Caelestia takes GNOME's wallpaper", shown, ["red"], timeout=12)
+    check("its colours come from the wallpaper", hue, "red")
+    for colour, name in ((0x0000ffff, "blue"), (0xff0000ff, "red")):
+        paint(colour)
+        check(f"a {name} picture in the same file is noticed", shown, [name], timeout=12)
+        check(f"the colours turn {name}", hue, name)
+    js("Main.overview.show();1"); time.sleep(1.2)
+    check("the overview shows the new wallpaper", lambda: (subprocess.run([here / "test-shot", dir, dir / "overview2.png"]),
+          colours(dir / "overview2.png", W * 0.3, W * 0.7))[1], ["red"])
+    js("Main.overview.hide();1"); time.sleep(0.8)
+    copies = lambda: len(list((dir / "state/caelestia-gnome").glob("*")))
+    check("only the current copy is kept", copies, 1)
+    broken = dir / "config/background"
+    broken.write_text("not a picture"); time.sleep(2)
+    check("a damaged file keeps the wallpaper", shown, ["red"])
+    check("its copy is still there", lambda: pathlib.Path(
+        (dir / "state/caelestia/wallpaper/path.txt").read_text()).exists())
+    # Its farewell can get lost while the shell is reconnecting.
+    js(EXT + "._server.destroy(null);1")
+    check("the shell exits when the extension vanishes", lambda: not list((dir / "run/hypr").glob("caelestia-gnome-*")), timeout=8)
+finally:
+    finish(session)
+report(expected="could not set the wallpaper: GLib.Error g-spawn-exit-error-quark: Child process exited with code 1")
