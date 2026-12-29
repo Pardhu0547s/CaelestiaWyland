@@ -50,6 +50,12 @@ Caelestia can also colour other apps (GTK, Qt, terminals, btop and more) by over
 theme files. `install` turns that off; `theme.targets` in `~/.config/caelestia/config.json` has
 a switch for each.
 
+## Applications
+
+Applications start with your own environment, not the one this port sets up for Caelestia.
+`install` picks a terminal, file manager and so on if Caelestia's defaults are not installed; its
+settings (Super+Alt+N) change them.
+
 ## Lock screen
 
 The picture is `~/.face`. If you have none, it becomes a link to the one from GNOME's settings.

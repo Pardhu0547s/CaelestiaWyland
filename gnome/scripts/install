@@ -54,6 +54,7 @@ if [[ ! -e $settings || $(tr -d '[:space:]' < "$settings") == '{"lock":{"enabled
 elif ! python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).get("lock",{}).get("useWallpaper"))' "$settings"; then
     echo "note: set lock.useWallpaper to true in $settings" >&2
 fi
+python3 "$repo/gnome/scripts/default-apps" "$settings"
 # Caelestia would also restyle other apps, by overwriting their theme files, on every new wallpaper.
 if [[ ! -e $config/caelestia/config.json ]]; then
     python3 "$repo/gnome/scripts/no-app-themes" "$config/caelestia/config.json"

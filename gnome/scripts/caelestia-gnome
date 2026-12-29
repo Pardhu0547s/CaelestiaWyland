@@ -6,6 +6,16 @@ repo=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
 prefix=$repo/.gnome/root/usr
 bridge=$repo/gnome/bridge/target/release/caelestia-gnome-bridge
 
+unset WAYLAND_SOCKET # stale if this was started from an application
+
+# The shell starts applications with the values from before this, see quickshell-app-environment.patch.
+if [[ -z ${CAELESTIA_GNOME_ENV-} ]]; then
+    export CAELESTIA_GNOME_ENV="PATH QML_IMPORT_PATH QT_PLUGIN_PATH FONTCONFIG_FILE QT_QPA_PLATFORM HYPRLAND_INSTANCE_SIGNATURE CAELESTIA_GNOME_SHELL"
+    for name in $CAELESTIA_GNOME_ENV; do
+        [[ ! -v $name ]] || export "CAELESTIA_GNOME_ENV_$name=${!name}"
+    done
+fi
+
 export PATH=$repo/.gnome/bin:$prefix/bin:$PATH
 export QML_IMPORT_PATH=$prefix/lib64/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
 export QT_PLUGIN_PATH=$prefix/lib64/qt6/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}

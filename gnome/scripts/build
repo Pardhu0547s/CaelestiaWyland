@@ -61,6 +61,8 @@ fetch cava https://github.com/LukashonakV/cava 8d6e963
 
 grep -q themeMutex "$work/src/quickshell/src/core/iconimageprovider.hpp" ||
     patch -d "$work/src/quickshell" -p1 < "$repo/gnome/patches/quickshell-icon-race.patch"
+grep -q CAELESTIA_GNOME_ENV "$work/src/quickshell/src/core/qmlglobal.cpp" ||
+    patch -d "$work/src/quickshell" -p1 < "$repo/gnome/patches/quickshell-app-environment.patch"
 
 build quickshell -DDISTRIBUTOR=caelestia-gnome -DCRASH_HANDLER=OFF -DX11=OFF -DI3=OFF \
     -DINSTALL_QML_PREFIX=lib64/qt6/qml

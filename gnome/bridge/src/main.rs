@@ -291,8 +291,8 @@ fn spawn(args: &[String], display: OwnedFd, signature: &str) -> Result<Child, Er
     let fd = display.as_raw_fd();
     let parent = rustix::process::getpid();
     let mut cmd = Command::new(&args[0]);
-    // WAYLAND_SOCKET is consumed by the first connection. Applications started from the
-    // shell therefore inherit WAYLAND_DISPLAY and talk to GNOME directly.
+    // WAYLAND_SOCKET is consumed by the first connection. Quickshell is patched to keep it from
+    // applications, which inherit WAYLAND_DISPLAY and talk to GNOME directly.
     cmd.args(&args[1..])
         .env("WAYLAND_SOCKET", fd.to_string())
         .env("HYPRLAND_INSTANCE_SIGNATURE", signature);

@@ -2,6 +2,11 @@
 """End-to-end test of the desktop. The lock screen has its own, test-lock."""
 from testlib import *
 
+# Shows up in the launcher, and tells what environment it was started with.
+(dir / "data/applications").mkdir(parents=True)
+(dir / "data/applications/probe.desktop").write_text(
+    f"[Desktop Entry]\nType=Application\nName=Zyx Probe\nExec=sh -c \"env > {dir}/probe.part; mv {dir}/probe.part {dir}/probe\"\n")
+
 session = start()
 app = None
 try:
@@ -81,6 +86,17 @@ try:
     check("launcher opens again", lambda: ipc("drawers", "isOpen", "launcher"), "1")
     time.sleep(0.7); click(W - 200, 200)
     check("clicking a window closes the launcher", lambda: ipc("drawers", "isOpen", "launcher"), "0")
+
+    time.sleep(1); key(SUPER)
+    check("launcher opens for an app", lambda: ipc("drawers", "isOpen", "launcher"), "1")
+    time.sleep(1); [key(ord(c)) for c in "zyx"]; time.sleep(1); key(0xff0d)
+    check("the launcher starts an app", lambda: (dir / "probe").exists())
+    started = dict(l.split("=", 1) for l in (dir / "probe").read_text().splitlines() if "=" in l)
+    check("which gets the session's display", lambda: started.get("WAYLAND_DISPLAY"), "wayland-test")
+    check("and none of the shell's own environment", lambda: sorted(n for n in started if n.startswith("CAELESTIA_") or n in (
+        "WAYLAND_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "QT_PLUGIN_PATH", "QML_IMPORT_PATH", "FONTCONFIG_FILE")
+        and started[n] != os.environ.get(n)), ["CAELESTIA_GNOME_SHELL", "CAELESTIA_LOGIN_SCHEME"]) # set by test-session
+    check("nor its path", lambda: started["PATH"], os.environ["PATH"])
 
     move(W // 2, 1); time.sleep(1.5)
     subprocess.run([here / "test-shot", dir, dir / "dashboard.png"])
