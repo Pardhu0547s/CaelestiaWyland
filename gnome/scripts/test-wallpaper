@@ -3,6 +3,7 @@
 from testlib import *
 
 session = start()
+app = None
 try:
     check("shell maps its layers", lambda: js(
         "global.display.list_all_windows().filter(w=>w.get_title()?.startsWith('caelestia-gnome-layer')).length>=6"), timeout=25)
@@ -43,9 +44,30 @@ try:
     check("a damaged file keeps the wallpaper", shown, ["red"])
     check("its copy is still there", lambda: pathlib.Path(
         (dir / "state/caelestia/wallpaper/path.txt").read_text()).exists())
+    (dir / "win.mjs").write_text(WINDOW.replace("#f00", "#00f"))
+    app = subprocess.Popen(["gjs", "-m", dir / "win.mjs"], env=env())
+    check("a window opens", lambda: js(FOCUS), "Test, window")
+    js(WIN + ".maximize();1"); time.sleep(1.5)
+    def gaps():
+        """Red pixels, which are wallpaper, on lines from the middle to each edge of the monitor."""
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        subprocess.run([here / "test-shot", dir, dir / "window.png"])
+        p = GdkPixbuf.Pixbuf.new_from_file(str(dir / "window.png"))
+        data, k = memoryview(p.get_pixels()), float(os.environ.get("SCALE", 1))
+        w, h = round(W * k), round(H * k)
+        line = [(x, h * 3 // 4) for x in range(round(50 * k), w)] + [(w // 3, y) for y in range(h)] \
+            + [(round(50 * k) + i, i) for i in range(h // 4)] + [(w - 1 - i, h - 1 - i) for i in range(h // 4)]
+        px = lambda x, y: data[y * p.get_rowstride() + x * p.get_n_channels():][:3]
+        return [(x, y, *px(x, y)) for x, y in line if px(x, y)[0] > px(x, y)[1] + 25 and px(x, y)[0] > 40]
+    check("no wallpaper shows between the frame and a maximized window", gaps, [])
+
     # Its farewell can get lost while the shell is reconnecting.
     js(EXT + "._server.destroy(null);1")
     check("the shell exits when the extension vanishes", lambda: not list((dir / "run/hypr").glob("caelestia-gnome-*")), timeout=8)
 finally:
+    if app:
+        app.terminate()
     finish(session)
 report(expected="could not set the wallpaper: GLib.Error g-spawn-exit-error-quark: Child process exited with code 1")

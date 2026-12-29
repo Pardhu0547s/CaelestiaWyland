@@ -31,7 +31,8 @@ Stopping `caelestia-gnome` brings the normal GNOME panel, OSD and notifications 
 While the screen is recorded or shared, GNOME's stop button sits at the bottom left.
 Ctrl+Shift+Alt+R also stops a recording.
 
-The overview stays on Super+S. Keys and behaviour are GSettings in
+The overview stays on GNOME's own shortcut for it and on three-finger swipes, without the app
+grid, which the launcher replaces (`hide-app-grid`). Keys and behaviour are GSettings in
 `org.gnome.shell.extensions.caelestia-gnome`, for example:
 
     gsettings --schemadir gnome/extension/schemas set \
@@ -50,6 +51,8 @@ theme files. `install` turns that off; `theme.targets` in `~/.config/caelestia/c
 a switch for each.
 
 ## Lock screen
+
+The picture is `~/.face`. If you have none, it becomes a link to the one from GNOME's settings.
 
 GNOME locks the session (Super+L, idle, suspend) and stays in charge of it. Caelestia's lock
 screen is only drawn above GNOME's, which passes on the input. When Caelestia has checked the

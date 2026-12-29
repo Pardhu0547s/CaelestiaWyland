@@ -5,6 +5,10 @@
       <default>true</default>
       <summary>Tapping Super opens the Caelestia launcher instead of the overview</summary>
     </key>
+    <key name="hide-app-grid" type="b">
+      <default>true</default>
+      <summary>Remove the app grid from the overview, as the launcher replaces it</summary>
+    </key>
     <key name="hide-top-panel" type="b">
       <default>true</default>
       <summary>Hide the GNOME top panel while Caelestia is running</summary>

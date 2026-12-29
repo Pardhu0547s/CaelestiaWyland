@@ -1,8 +1,9 @@
-/* @name@ stands for a colour of Caelestia's scheme, @12px@ for a length on a 630px high card. */
-.caelestia-card { background-color: @surface@; border-radius: @40px@; padding: @16px@; }
+/* A name between @ signs stands for a colour of the scheme, with a slash and a number for its opacity in percent; 12px between them for a length on a 630px high card. */
+.caelestia-card { background-color: @surface/30@; border-radius: @40px@; padding: @16px@; }
 .caelestia-column { width: @317px@; spacing: @12px@; }
 .caelestia-centre { padding-top: @34px@; }
-.caelestia-panel { background-color: @surfaceContainer@; border-radius: @28px@; padding: @24px@; spacing: @12px@; }
+.caelestia-centre, .caelestia-login .login-dialog .user-widget.vertical .user-widget-label, .caelestia-login .login-dialog-message, .caelestia-login .login-dialog-not-listed-button { text-shadow: 0 1px 6px @surface@; }
+.caelestia-panel { background-color: @surfaceContainer/75@; border-radius: @28px@; padding: @24px@; spacing: @12px@; }
 
 .caelestia-clock { spacing: @12px@; }
 .caelestia-hour { color: @primary@; font-size: @120px@; font-weight: 900; }

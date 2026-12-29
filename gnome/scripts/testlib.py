@@ -26,7 +26,8 @@ def env():
              HOME=str(dir / "home"), XDG_CONFIG_HOME=str(dir / "config"), XDG_DATA_HOME=str(dir / "data"),
              XDG_CACHE_HOME=str(dir / "cache"), XDG_STATE_HOME=str(dir / "state"),
              CAELESTIA_GNOME_SHELL=str(dir / "shell"))
-    e.pop("DISPLAY", None)
+    for name in ("DISPLAY", "WAYLAND_SOCKET"):
+        e.pop(name, None)
     sig = next((dir / "run/hypr").glob("caelestia-gnome-*"), None)
     if sig:
         e["HYPRLAND_INSTANCE_SIGNATURE"] = sig.name

@@ -12,6 +12,7 @@ import St from 'gi://St';
 
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Background from 'resource:///org/gnome/shell/ui/background.js';
+import {ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
@@ -24,6 +25,8 @@ const KEYBINDINGS = [
 ];
 const BACKGROUND_NAMESPACE = 'caelestia-background';
 const WALLPAPER_DELAY_MS = 500;
+// Windows reach this far below Caelestia's frame, whose soft edge would show the wallpaper.
+const FRAME_OVERLAP = 1;
 // zwlr_layer_shell_v1.layer
 const LAYER_BOTTOM = 1;
 const LAYER_OVERLAY = 3;
@@ -260,10 +263,6 @@ export default class CaelestiaExtension extends Extension {
                 Shell.ActionMode.NORMAL, () => this._shortcut(name));
         }
         if (this._settings.get_boolean('super-opens-launcher')) {
-            this._blockedOverlayKey =
-                GObject.signal_handler_find(global.display, {signalId: 'overlay-key'});
-            if (this._blockedOverlayKey)
-                GObject.signal_handler_block(global.display, this._blockedOverlayKey);
             this._overlayKeyId = global.display.connect('overlay-key', () => {
                 if (this._lock.shielded)
                     return;
@@ -273,6 +272,7 @@ export default class CaelestiaExtension extends Extension {
                     this._shortcut('launcher');
             });
         }
+        this._limitOverview();
         if (this._settings.get_boolean('hide-osd')) {
             const extension = this;
             // Caelestia's own popups are not visible on the lock screen.
@@ -295,10 +295,14 @@ export default class CaelestiaExtension extends Extension {
             Main.wm.removeKeybinding(name);
         if (this._overlayKeyId)
             global.display.disconnect(this._overlayKeyId);
-        if (this._blockedOverlayKey)
-            GObject.signal_handler_unblock(global.display, this._blockedOverlayKey);
-        this._overlayKeyId = this._blockedOverlayKey = 0;
+        this._overlayKeyId = 0;
         this._injections.clear();
+        if (this._appGridHidden) {
+            this._appGridHidden = false;
+            Main.overview._overview.controls.dash._showAppsIcon.show();
+            Main.wm.allowKeybinding('toggle-application-view',
+                Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
+        }
         if (this._notificationsOwner) {
             Gio.DBus.session.unown_name(this._notificationsOwner);
             this._notificationsOwner = 0;
@@ -568,11 +572,50 @@ export default class CaelestiaExtension extends Extension {
                 Main.layoutManager.addChrome(actor, {affectsStruts: true});
                 this._struts.push(actor);
             };
-            add(m.x, m.y, m.width, s.top);
-            add(m.x, m.y + m.height - s.bottom, m.width, s.bottom);
-            add(m.x, m.y, s.left, m.height);
-            add(m.x + m.width - s.right, m.y, s.right, m.height);
+            const [top, bottom, left, right] = [s.top, s.bottom, s.left, s.right].map(n => n - FRAME_OVERLAP);
+            add(m.x, m.y, m.width, top);
+            add(m.x, m.y + m.height - bottom, m.width, bottom);
+            add(m.x, m.y, left, m.height);
+            add(m.x + m.width - right, m.y, right, m.height);
         }
+    }
+
+    // --- Limits on the overview ---
+
+    /** Super belongs to the launcher, and that also replaces the app grid. */
+    _limitOverview() {
+        // Other extensions reconnect GNOME's handler for Super when they are turned off, so
+        // rather than blocking handlers, refuse what they ask for while the signal is emitted.
+        const overlayKey = GObject.signal_lookup('overlay-key', Meta.Display.$gtype);
+        const superPressed = this._settings.get_boolean('super-opens-launcher')
+            ? () => GObject.signal_get_invocation_hint(global.display)?.signal_id === overlayKey
+            : () => false;
+        const hideGrid = this._settings.get_boolean('hide-app-grid');
+        const {controls} = Main.overview._overview;
+        this._injections.overrideMethod(Main.overview, 'show', original =>
+            function (state, ...args) {
+                if (!superPressed() && !(hideGrid && state === ControlsState.APP_GRID))
+                    original.call(this, state, ...args);
+            });
+        this._injections.overrideMethod(controls, '_shiftState', original =>
+            function (direction) {
+                const toGrid = direction === Meta.MotionDirection.UP && Main.overview.visible;
+                if (!superPressed() && !(hideGrid && toGrid))
+                    original.call(this, direction);
+            });
+        if (!hideGrid)
+            return;
+        this._injections.overrideMethod(controls, 'gestureBegin', original =>
+            function (tracker) {
+                original.call(this, {
+                    confirmSwipe: (distance, points, ...args) => tracker.confirmSwipe(
+                        distance, points.filter(p => p !== ControlsState.APP_GRID), ...args),
+                });
+            });
+        controls.dash.showAppsButton.checked = false;
+        controls.dash._showAppsIcon.hide();
+        Main.wm.allowKeybinding('toggle-application-view', Shell.ActionMode.NONE);
+        this._appGridHidden = true;
     }
 
     // --- Wallpaper in the overview ---

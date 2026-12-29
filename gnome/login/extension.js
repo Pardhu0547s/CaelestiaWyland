@@ -119,6 +119,10 @@ export default class CaelestiaLoginExtension extends Extension {
         const [, bytes] = GLib.file_get_contents(`${this.path}/style.css`);
         const css = new TextDecoder().decode(bytes)
             .replace(/@(\d+)px@/g, (_, n) => `${Math.round(n * this._unit)}px`)
+            .replace(/@(\w+)\/(\d+)@/g, (_, name, percent) => {
+                const rgb = colours[name].match(/\w\w/g).map(c => parseInt(c, 16));
+                return `rgba(${rgb.join(', ')}, ${percent / 100})`;
+            })
             .replace(/@(\w+)@/g, (_, name) => colours[name]);
         const [file, stream] = Gio.File.new_tmp('caelestia-login-XXXXXX.css');
         stream.close(null);

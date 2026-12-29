@@ -32,7 +32,7 @@ def is_test_shell(proc):
         return False
 
 def arrow(png, monitor):
-    """Where the enter button is: the only strongly coloured pixels in the row of the input."""
+    """Where the enter button is: the only pixels in the row of the input that have the theme's main colour."""
     import gi
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import GdkPixbuf
@@ -40,9 +40,10 @@ def arrow(png, monitor):
     data, n, stride = memoryview(p.get_pixels()), p.get_n_channels(), p.get_rowstride()
     k = p.get_width() / js("global.stage.width")
     x, y, w, h = monitor
+    main = bytes.fromhex(json.loads((dir / "state/caelestia/scheme.json").read_text())["colours"]["primary"].lstrip("#"))
     hits = [(a, b) for b in range(int((y + h * .62) * k), int((y + h * .85) * k), 2)
             for a in range(int((x + w * .53) * k), int((x + w * .62) * k), 2)
-            if max(px := data[b * stride + a * n:][:3]) - min(px) > 38]
+            if max(abs(p - q) for p, q in zip(data[b * stride + a * n:][:3], main)) < 12]
     return [sum(c) / len(hits) / k for c in zip(*hits)] if hits else None
 
 session = start()
@@ -52,6 +53,10 @@ try:
     js("Main.overview.hide();1")
     check("layers have their size", lambda: ",0,0]" not in str(js(LAYERS)))
     before = js(LAYERS)
+
+    icon = pathlib.Path("/var/lib/AccountsService/icons") / __import__("getpass").getuser()
+    if icon.exists():
+        check("Caelestia gets the user's picture", lambda: (dir / "home/.face").resolve() == icon)
 
     # Locked from Caelestia. The keyboard is only plugged in after that.
     ipc("lock", "lock")

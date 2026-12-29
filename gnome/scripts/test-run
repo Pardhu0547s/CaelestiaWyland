@@ -10,7 +10,7 @@ try:
     check("the overview shown at login has Caelestia's wallpaper", lambda: js(CLONES), [True, True])
     js("Main.overview.hide();1")
     check("bar and borders reserve space", lambda: js(
-        "const a=global.workspace_manager.get_active_workspace().get_work_area_for_monitor(0);JSON.stringify([a.x,a.y])"), [60, 10])
+        "const a=global.workspace_manager.get_active_workspace().get_work_area_for_monitor(0);JSON.stringify([a.x,a.y])"), [59, 9])
     check("GNOME panel is hidden", lambda: js("Main.panel.visible"), False)
     check("shell layers stay out of alt-tab", lambda: js(
         "global.display.get_tab_list(0,null).length"), 0)
@@ -20,7 +20,7 @@ try:
           "w.get_title()?.startsWith('caelestia-gnome-layer')&&w.get_window_type()===2&&w.get_frame_rect().width>1000).length"), monitors)
     check("each monitor reserves its own space", lambda: js(
         "JSON.stringify(Main.layoutManager.monitors.map(m=>global.workspace_manager.get_active_workspace()"
-        ".get_work_area_for_monitor(m.index).x-m.x))"), [60] * monitors)
+        ".get_work_area_for_monitor(m.index).x-m.x))"), [59] * monitors)
 
     (dir / "win.mjs").write_text(WINDOW)
     app = subprocess.Popen(["gjs", "-m", dir / "win.mjs"], env=env())
@@ -28,7 +28,7 @@ try:
     check("shell sees the window", lambda: [c["title"] for c in json.loads(hypr("-j", "clients"))], ["Test, window"])
     js(WIN + ".maximize();1")
     check("maximized window respects the bar", lambda: js(
-        f"const r={WIN}.get_frame_rect();JSON.stringify([r.x,r.y,r.width,r.height])"), [60, 10, W - 70, H - 20])
+        f"const r={WIN}.get_frame_rect();JSON.stringify([r.x,r.y,r.width,r.height])"), [59, 9, W - 68, H - 18])
 
     # The window is red above blue; its preview is the only place next to the bar with either.
     js(WIN + ".unmaximize();1"); time.sleep(0.5)
@@ -50,13 +50,25 @@ try:
     js("Main.overview.show();1"); time.sleep(1.2)
     subprocess.run([here / "test-shot", dir, dir / "overview.png"])
     check("the overview shows Caelestia's wallpaper", lambda: js(CLONES), [True, True])
+    CONTROLS = "Main.overview._overview.controls"
+    check("the app grid button is hidden", lambda: js(CONTROLS + ".dash._showAppsIcon.visible"), False)
+    grid = lambda: js(CONTROLS + "._stateAdjustment.value")
+    key(SUPER, ord("a")); js(CONTROLS + "._shiftState(imports.gi.Meta.MotionDirection.UP);1"); time.sleep(0.6)
+    check("the app grid cannot be opened", grid, 1)
+    check("swiping stops before the app grid", lambda: js(
+        f"let p; {CONTROLS}.gestureBegin({{confirmSwipe:(d,points)=>p=points}}); {CONTROLS}.gestureEnd(1,0,null); JSON.stringify(p)"), [0, 1])
     js("Main.overview.hide();1"); time.sleep(0.8)
+    key(SUPER, ord("a")); time.sleep(0.6)
+    check("nor from the desktop", lambda: js("Main.overview.visible"), False)
     check("leaving the overview cleans up", lambda: js(EXT + "._backgrounds.size"), 0)
 
     before = js(LAYERS)
     time.sleep(1)
+    # Like GNOME's own handler, which other extensions connect again when they are turned off.
+    js("global.display.connect('overlay-key', () => Main.overview.toggle());1")
     key(SUPER)
     check("Super opens the launcher", lambda: ipc("drawers", "isOpen", "launcher"), "1")
+    check("and not the overview", lambda: js("Main.overview.visible"), False)
     check("launcher has keyboard focus", lambda: js(FOCUS).startswith("caelestia-gnome-layer"))
     time.sleep(1); [key(ord(c)) for c in "wall"]; time.sleep(1)
     subprocess.run([here / "test-shot", dir, dir / "launcher.png"])

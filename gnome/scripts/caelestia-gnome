@@ -78,5 +78,13 @@ if [[ ${XDG_SESSION_TYPE-} != wayland && -z ${WAYLAND_DISPLAY-} ]]; then
     exit 1
 fi
 
+# Caelestia shows ~/.face. Unless there is one, use the picture from GNOME's settings.
+if [[ ! -e $HOME/.face || -L $HOME/.face ]]; then
+    icon=$(busctl --timeout=2 get-property org.freedesktop.Accounts "/org/freedesktop/Accounts/User$UID" \
+        org.freedesktop.Accounts.User IconFile 2>/dev/null | cut -d'"' -f2) || true
+    icon=${icon:-/var/lib/AccountsService/icons/$(id -un)}
+    [[ ! -r $icon ]] || ln -sfn -- "$icon" "$HOME/.face"
+fi
+
 export QT_QPA_PLATFORM=wayland
 exec "$bridge" -- qs -p "$shell" "$@"
