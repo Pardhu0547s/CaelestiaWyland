@@ -20,7 +20,8 @@
         }
     },
     "lock": {
-        "enabled": false
+        "enabled": true,
+        "useWallpaper": true
     },
     "session": {
         "icons": {

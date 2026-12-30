@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# usage: test-eval DIR JS    evaluates JS inside the test session's GNOME Shell
+set -euo pipefail
+DBUS_SESSION_BUS_ADDRESS=$(cat "$1/bus") gdbus call --session --timeout 10 -d org.gnome.Shell \
+    -o /org/gnome/Shell -m org.gnome.Shell.Eval "$2"

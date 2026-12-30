@@ -10,6 +10,7 @@
 
 mod hypr;
 mod layers;
+mod lock;
 mod proxy;
 
 use hypr::Hypr;
@@ -35,6 +36,7 @@ pub struct Ctx {
     pub layers: Layers,
     pub grabs: Vec<Rc<HyprlandFocusGrabV1>>,
     pub shortcuts: HashMap<String, Rc<HyprlandGlobalShortcutV1>>,
+    pub lock: lock::LockState,
     pub client_gone: bool,
 }
 pub type Shared = Rc<RefCell<Ctx>>;
@@ -59,8 +61,8 @@ impl ClientHandler for Gone {
     }
 }
 
-fn press(ctx: &Shared, name: &str) {
-    let Some(s) = ctx.borrow().shortcuts.get(name).cloned() else {
+pub fn press(ctx: &Ctx, name: &str) {
+    let Some(s) = ctx.shortcuts.get(name) else {
         eprintln!("shortcut {name} is not registered");
         return;
     };
@@ -79,7 +81,7 @@ const MAX_PRESS_DELAY: Duration = Duration::from_millis(100);
 
 fn deliver_presses(waiting: &mut Presses, ctx: &Shared, hypr: &Hypr) {
     if waiting.first().is_some_and(|(_, since)| !hypr.focus_unseen() || since.elapsed() >= MAX_PRESS_DELAY) {
-        waiting.drain(..).for_each(|(name, _)| press(ctx, &name));
+        waiting.drain(..).for_each(|(name, _)| press(&ctx.borrow(), &name));
     }
 }
 
@@ -88,6 +90,7 @@ fn handle_message(msg: &Value, ctx: &Shared, hypr: &mut Hypr, waiting: &mut Pres
         Some("state") => {
             ctx.borrow_mut().layers.set_monitors(&msg["monitors"]);
             layers::relayout(ctx);
+            ctx.borrow_mut().arrange_locks();
             hypr.update(msg);
         }
         Some("press") => waiting.push((msg["name"].as_str().unwrap_or_default().into(), Instant::now())),
@@ -95,6 +98,13 @@ fn handle_message(msg: &Value, ctx: &Shared, hypr: &mut Hypr, waiting: &mut Pres
             // Caps/num lock and layout changes
             hypr.set_keyboard(&msg["kb"]);
         }
+        Some("locked") => ctx.borrow_mut().shield_up(),
+        Some("unlocked") => ctx.borrow_mut().shield_down(msg["refused"] == true),
+        Some("input") => match serde_json::from_value(msg.clone()) {
+            Ok(input) => ctx.borrow_mut().lock_input(input),
+            // Without the message, which holds what was typed
+            Err(_) => eprintln!("bad input message"),
+        },
         Some("answer") => hypr.answer(msg),
         Some("cleared") => {
             let grabs = ctx.borrow().grabs.clone();

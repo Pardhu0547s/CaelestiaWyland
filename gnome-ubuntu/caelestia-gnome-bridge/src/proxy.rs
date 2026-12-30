@@ -1,18 +1,20 @@
 //! Wayland protocol handlers.
 
 use crate::layers::{self, Layer, SYNTHETIC};
+use crate::lock::{LockManager, Seat};
 use crate::{Shared, to_extension};
 use serde_json::json;
 use std::rc::Rc;
 use wl_proxy::global_mapper::GlobalMapper;
 use wl_proxy::object::{Object, ObjectCoreApi, ObjectRcUtils, ObjectUtils};
 use wl_proxy::protocols::ObjectInterface;
+use wl_proxy::protocols::ext_session_lock_v1::ext_session_lock_manager_v1::ExtSessionLockManagerV1;
 use wl_proxy::protocols::hyprland_focus_grab_v1::{hyprland_focus_grab_manager_v1::*, hyprland_focus_grab_v1::*};
 use wl_proxy::protocols::hyprland_global_shortcuts_v1::{
     hyprland_global_shortcut_v1::*, hyprland_global_shortcuts_manager_v1::*,
 };
 use wl_proxy::protocols::wayland::{
-    wl_compositor::*, wl_display::*, wl_output::*, wl_registry::*, wl_surface::*,
+    wl_compositor::*, wl_display::*, wl_output::*, wl_registry::*, wl_seat::WlSeat, wl_surface::*,
 };
 use wl_proxy::protocols::wlr_layer_shell_unstable_v1::{zwlr_layer_shell_v1::*, zwlr_layer_surface_v1::*};
 use wl_proxy::protocols::xdg_shell::{xdg_popup::*, xdg_surface::*, xdg_toplevel::*, xdg_wm_base::*};
@@ -24,6 +26,7 @@ impl WlDisplayHandler for Display {
         let mut mapper = GlobalMapper::default();
         for (interface, version) in [
             (ObjectInterface::ZwlrLayerShellV1, 4),
+            (ObjectInterface::ExtSessionLockManagerV1, 1),
             (ObjectInterface::HyprlandFocusGrabManagerV1, 1),
             (ObjectInterface::HyprlandGlobalShortcutsManagerV1, 1),
         ] {
@@ -54,7 +57,7 @@ impl WlRegistryHandler for Registry {
     fn handle_bind(&mut self, slf: &Rc<WlRegistry>, name: u32, id: Rc<dyn Object>) {
         let ctx = self.ctx.clone();
         match id.interface() {
-            ObjectInterface::ZwlrLayerShellV1 => {
+            ObjectInterface::ZwlrLayerShellV1 | ObjectInterface::ExtSessionLockManagerV1 => {
                 let Some((name, version)) = self.wm_base else {
                     eprintln!("mutter did not announce xdg_wm_base");
                     return;
@@ -62,7 +65,11 @@ impl WlRegistryHandler for Registry {
                 let base = slf.state().create_object::<XdgWmBase>(version);
                 base.set_handler(OwnWmBase);
                 slf.send_bind(name, base.clone());
-                id.downcast::<ZwlrLayerShellV1>().set_handler(LayerShell { ctx, base });
+                if let Some(l) = id.try_downcast::<ExtSessionLockManagerV1>() {
+                    l.set_handler(LockManager { ctx, base });
+                } else {
+                    id.downcast::<ZwlrLayerShellV1>().set_handler(LayerShell { ctx, base });
+                }
             }
             ObjectInterface::HyprlandFocusGrabManagerV1 => {
                 id.downcast::<HyprlandFocusGrabManagerV1>().set_handler(GrabManager(ctx));
@@ -76,14 +83,16 @@ impl WlRegistryHandler for Registry {
                     c.set_handler(Compositor(ctx));
                 } else if let Some(o) = id.try_downcast::<WlOutput>() {
                     o.set_handler(Output { name: None });
+                } else if let Some(s) = id.try_downcast::<WlSeat>() {
+                    s.set_handler(Seat(ctx));
                 }
             }
         }
     }
 }
 
-struct Output {
-    name: Option<String>,
+pub struct Output {
+    pub name: Option<String>,
 }
 impl WlOutputHandler for Output {
     fn handle_name(&mut self, slf: &Rc<WlOutput>, name: &str) {

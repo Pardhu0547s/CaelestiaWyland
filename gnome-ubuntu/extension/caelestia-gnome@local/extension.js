@@ -11,9 +11,12 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
 import * as Screenshot from 'resource:///org/gnome/shell/ui/screenshot.js';
 import * as KeyboardStatus from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+import {LockScreen} from './lock.js';
 
 // Free in a default Ubuntu session. Tapping Super opens the launcher.
 const SHORTCUTS = {
@@ -25,10 +28,24 @@ const SHORTCUTS = {
     '<Super>x': 'session',
 };
 
+// Caelestia's launcher replaces GNOME's app grid
+const HIDE_APP_GRID = true;
+// A wallpaper chosen in GNOME is used in Caelestia, and the other way round
+const SYNC_WALLPAPER = true;
+
 const LAYER_TITLE = 'caelestia-layer:';
 const LAYER_TOP = 2;
 const LAYER_OVERLAY = 3;
 const MAX_QUICK_EXITS = 3;
+
+// GNOME turns this extension off and on again while it locks the screen
+const SUSPEND_MS = 3000;
+// Windows reach this far below Caelestia's frame, whose soft edge would show the wallpaper
+const FRAME_OVERLAP = 1;
+// Without these panel buttons nothing on screen tells that it is being recorded or shared
+const STOP_BUTTONS = ['screenRecording', 'screenSharing'];
+const STOP_BUTTONS_MARGIN = 12;
+const WALLPAPER_DELAY_MS = 500;
 
 const PREVIEW_SIZE = 1280;
 const PREVIEW_FILES = 8;
@@ -41,6 +58,11 @@ const CLIPBOARD_SECRET = 'x-kde-passwordManagerHint';
 
 export default class CaelestiaExtension extends Extension {
     enable() {
+        if (this._suspended) {
+            GLib.source_remove(this._suspended);
+            this._suspended = 0;
+            return;
+        }
         this._enabled = true;
         this._quickExits = 0;
         this._layers = new Map(); // id -> last message from the bridge
@@ -69,6 +91,13 @@ export default class CaelestiaExtension extends Extension {
             for (const ms of [0, 300, 1000])
                 this._after(ms, () => [...this._layers.keys()].forEach(id => this._place(id)));
         }, this);
+        this._lock = new LockScreen({
+            send: message => this._send(message),
+            surface: monitor => this._windowOn(monitor, m => m.lock),
+            surfaceId: win => this._layerId(win),
+            wallpaper: monitor => this._windowOn(monitor, m => m.ns === 'caelestia-background'),
+            changed: () => this._syncPanel(),
+        });
         Main.sessionMode.connectObject('updated', () => {
             this._syncPanel();
             if (Main.sessionMode.isLocked && this._grab.length > 0) {
@@ -98,13 +127,32 @@ export default class CaelestiaExtension extends Extension {
         for (const actor of global.get_window_actors())
             this._onWindow(actor.meta_window);
         this._fixTray().catch(e => console.warn(`Caelestia: some tray icons may be missing: ${e.message}`));
+        this._linkFace();
         this._start();
+        this._followWallpaper();
     }
 
     disable() {
-        // Also runs in unlock-dialog mode only when the extension is turned off, so that
-        // locking the screen does not restart the shell.
+        // GNOME restarts extensions while it locks, to turn off others that were enabled
+        // before them. The shell should survive that.
+        if (Main.sessionMode.isLocked && !this._suspended) {
+            this._suspended = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, SUSPEND_MS, () => {
+                this._suspended = 0;
+                this._stop();
+            });
+            return;
+        }
+        this._stop();
+    }
+
+    _stop() {
+        if (this._suspended)
+            GLib.source_remove(this._suspended);
+        this._suspended = 0;
         this._enabled = false;
+        this._unfollowWallpaper();
+        this._lock.destroy();
+        this._lock = null;
         this._deactivate();
         this._unfixTray?.();
         this._unfixTray = null;
@@ -170,6 +218,7 @@ export default class CaelestiaExtension extends Extension {
         this._stdout = new Gio.DataInputStream({base_stream: this._proc.get_stdout_pipe()});
         this._read(this._stdout, this._cancellable);
         this._sendState();
+        this._lock.report();
         this._proc.wait_async(null, proc => {
             if (this._enabled && proc === this._proc)
                 this._onExit();
@@ -184,6 +233,7 @@ export default class CaelestiaExtension extends Extension {
         this._deactivate();
         this._layers.clear();
         this._windows.clear();
+        this._lock.sync();
         this._quickExits = ran < 20 ? this._quickExits + 1 : 0;
         if (this._quickExits < MAX_QUICK_EXITS)
             this._after(1000, () => this._start());
@@ -223,10 +273,19 @@ export default class CaelestiaExtension extends Extension {
         case 'layer':
             this._layers.set(m.id, m);
             this._place(m.id);
+            if (m.lock)
+                this._lock.sync();
             break;
         case 'layer-gone':
             this._layers.delete(m.id);
             this._windows.delete(m.id);
+            this._lock.sync();
+            break;
+        case 'lock':
+            this._lock.lock();
+            break;
+        case 'unlock':
+            this._lock.unlock();
             break;
         case 'struts':
             this._struts = m.struts;
@@ -296,10 +355,12 @@ export default class CaelestiaExtension extends Extension {
         this._takeNotifications().catch(e =>
             console.warn(`Caelestia: notifications stay with GNOME: ${e.message}`));
 
-        // Caelestia shows its own volume and brightness indicators
+        this._limitOverview();
+
+        // Caelestia shows its own volume and brightness indicators, but not on the lock screen
         this._injections.overrideMethod(Main.osdWindowManager, '_showOsdWindow', original =>
             function (index, icon, ...args) {
-                if (/audio-volume|display-brightness/.test(icon?.to_string?.()))
+                if (!Main.sessionMode.isLocked && /audio-volume|display-brightness/.test(icon?.to_string?.()))
                     return;
                 original.call(this, index, icon, ...args);
             });
@@ -365,6 +426,12 @@ export default class CaelestiaExtension extends Extension {
         if (this._overlayBlocked)
             GObject.signal_handler_unblock(global.display, this._overlayBlocked);
         this._injections.clear();
+        if (this._appGridHidden) {
+            this._appGridHidden = false;
+            Main.overview._overview.controls.dash._showAppsIcon.show();
+            Main.wm.allowKeybinding('toggle-application-view',
+                Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
+        }
 
         const {panelBox} = Main.layoutManager;
         Main.layoutManager.untrackChrome(panelBox);
@@ -374,8 +441,92 @@ export default class CaelestiaExtension extends Extension {
     }
 
     _syncPanel() {
-        // The lock screen keeps GNOME's own bar
-        Main.layoutManager.panelBox.visible = !this._active || Main.sessionMode.isLocked;
+        // GNOME's lock screen keeps its own bar, unless Caelestia's covers it
+        const locked = Main.sessionMode.isLocked;
+        Main.layoutManager.panelBox.visible = locked ? !this._lock?.covered : !this._active;
+        const float = !!this._active && !locked;
+        if (float && !this._stopButtons)
+            this._floatStopButtons();
+        else if (!float && this._stopButtons)
+            this._restoreStopButtons();
+    }
+
+    // Moves GNOME's stop buttons out of the hidden panel, next to Caelestia's bar
+    _floatStopButtons() {
+        // The name gives the buttons their panel style
+        const box = new St.BoxLayout({
+            name: 'panel', style: 'border-radius: 99px; padding: 0;', visible: false,
+        });
+        const place = () => {
+            const area = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+            box.set_position(area.x + STOP_BUTTONS_MARGIN,
+                area.y + area.height - box.height - STOP_BUTTONS_MARGIN);
+        };
+        this._floating = [];
+        const sync = () => {
+            box.visible = this._floating.some(({button}) => button.visible);
+        };
+        for (const role of STOP_BUTTONS) {
+            const button = Main.panel.statusArea[role];
+            const parent = button?.container.get_parent();
+            if (!parent)
+                continue;
+            const index = parent.get_children().indexOf(button.container);
+            parent.remove_child(button.container);
+            box.add_child(button.container);
+            button.connectObject('notify::visible', sync, box);
+            this._floating.push({button, parent, index});
+        }
+        Main.layoutManager.addTopChrome(box, {trackFullscreen: false});
+        box.connect('notify::height', place);
+        global.display.connectObject('workareas-changed', place, box);
+        this._stopButtons = box;
+        place();
+        sync();
+    }
+
+    _restoreStopButtons() {
+        // Backwards, so that every index is still valid
+        for (const {button, parent, index} of this._floating.reverse()) {
+            this._stopButtons.remove_child(button.container);
+            parent.insert_child_at_index(button.container, index);
+        }
+        this._floating = [];
+        this._stopButtons.destroy();
+        this._stopButtons = null;
+    }
+
+    // Super belongs to the launcher, and that also replaces the app grid
+    _limitOverview() {
+        // Other extensions reconnect GNOME's handler for Super when they are turned off, so
+        // blocking it is not enough. Refuse what it asks for while the signal is emitted.
+        const overlayKey = GObject.signal_lookup('overlay-key', Meta.Display.$gtype);
+        const superPressed = () => GObject.signal_get_invocation_hint(global.display)?.signal_id === overlayKey;
+        const {controls} = Main.overview._overview;
+        this._injections.overrideMethod(Main.overview, 'show', original =>
+            function (state, ...args) {
+                if (!superPressed() && !(HIDE_APP_GRID && state === ControlsState.APP_GRID))
+                    original.call(this, state, ...args);
+            });
+        this._injections.overrideMethod(controls, '_shiftState', original =>
+            function (direction) {
+                const toGrid = direction === Meta.MotionDirection.UP && Main.overview.visible;
+                if (!superPressed() && !(HIDE_APP_GRID && toGrid))
+                    original.call(this, direction);
+            });
+        if (!HIDE_APP_GRID)
+            return;
+        this._injections.overrideMethod(controls, 'gestureBegin', original =>
+            function (tracker) {
+                original.call(this, {
+                    confirmSwipe: (distance, points, ...args) => tracker.confirmSwipe(
+                        distance, points.filter(p => p !== ControlsState.APP_GRID), ...args),
+                });
+            });
+        controls.dash.showAppsButton.checked = false;
+        controls.dash._showAppsIcon.hide();
+        Main.wm.allowKeybinding('toggle-application-view', Shell.ActionMode.NONE);
+        this._appGridHidden = true;
     }
 
     _syncStruts() {
@@ -399,10 +550,12 @@ export default class CaelestiaExtension extends Extension {
                 Main.layoutManager.uiGroup.set_child_below_sibling(actor, null);
                 this._strutActors.push(actor);
             };
-            add(m.x, m.y, m.width, s.top);
-            add(m.x, m.y + m.height - s.bottom, m.width, s.bottom);
-            add(m.x, m.y, s.left, m.height);
-            add(m.x + m.width - s.right, m.y, s.right, m.height);
+            const [top, bottom, left, right] =
+                [s.top, s.bottom, s.left, s.right].map(n => n - FRAME_OVERLAP);
+            add(m.x, m.y, m.width, top);
+            add(m.x, m.y + m.height - bottom, m.width, bottom);
+            add(m.x, m.y, left, m.height);
+            add(m.x + m.width - right, m.y, right, m.height);
         }
     }
 
@@ -450,12 +603,24 @@ export default class CaelestiaExtension extends Extension {
         return Number(title.slice(LAYER_TITLE.length));
     }
 
+    // The window of one of Caelestia's layers on a monitor
+    _windowOn(monitor, matches) {
+        for (const [id, m] of this._layers) {
+            if (m.monitor === monitor && matches(m))
+                return this._windows.get(id) ?? null;
+        }
+        return null;
+    }
+
     _adopt(win) {
         const id = this._layerId(win);
         if (id === null || this._windows.get(id) === win)
             return;
         this._windows.set(id, win);
-        const place = () => this._place(id);
+        const place = () => {
+            this._place(id);
+            this._lock?.sync();
+        };
         this._winSignals.get(win).push(win.connect('shown', place), win.connect('size-changed', place));
         this._place(id);
     }
@@ -682,6 +847,195 @@ export default class CaelestiaExtension extends Extension {
                 console.warn(`Caelestia: clipboard not saved: ${e.message}`);
             }
         });
+    }
+
+    // ---- Wallpaper ----
+
+    _followWallpaper() {
+        if (!SYNC_WALLPAPER)
+            return;
+        this._wallpaperDir = GLib.build_filenamev([GLib.get_user_state_dir(), 'caelestia-gnome']);
+        GLib.mkdir_with_parents(this._wallpaperDir, 0o700);
+        this._background = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
+        this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        const changed = () => this._applyWallpaper();
+        this._background.connectObject('changed::picture-uri', changed, 'changed::picture-uri-dark', changed, this);
+        this._interface.connectObject('changed::color-scheme', changed, this);
+        this._choice = Gio.File.new_for_path(GLib.build_filenamev(
+            [GLib.get_user_state_dir(), 'caelestia', 'wallpaper', 'path.txt']));
+        this._choiceMonitor = this._choice.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+        this._choiceMonitor.connect('changed', () => this._adoptWallpaper());
+        this._applyWallpaper();
+        this._adoptWallpaper();
+    }
+
+    _unfollowWallpaper() {
+        this._background?.disconnectObject(this);
+        this._interface?.disconnectObject(this);
+        this._choiceMonitor?.cancel();
+        this._watchWallpaper(null);
+        this._background = this._interface = this._choice = this._choiceMonitor = null;
+    }
+
+    _readText(path) {
+        try {
+            return new TextDecoder().decode(GLib.file_get_contents(path)[1]).trim();
+        } catch {
+            return '';
+        }
+    }
+
+    _setLastWallpaper(text) {
+        GLib.file_set_contents(`${this._wallpaperDir}/last-wallpaper`, text);
+    }
+
+    _modified(file) {
+        try {
+            return file.query_info('time::modified,time::modified-usec', Gio.FileQueryInfoFlags.NONE, null)
+                .get_modification_date_time().to_utc().format('%s.%f');
+        } catch {
+            return null; // It is being replaced, or gone
+        }
+    }
+
+    _isImage(path) {
+        return !!Gio.content_type_guess(path, null)[0]?.startsWith('image/');
+    }
+
+    // Makes a wallpaper that was chosen in Caelestia GNOME's own one, too
+    _adoptWallpaper() {
+        if (!this._choice || this._wallpaperProc)
+            return;
+        const path = this._readText(this._choice.get_path());
+        // Not one that came from GNOME, as it is or as a copy
+        if (!path || path === this._sentWallpaper || path.startsWith(`${this._wallpaperDir}/`))
+            return;
+        const file = Gio.File.new_for_path(path);
+        const modified = this._modified(file);
+        const uri = file.get_uri();
+        if (!modified || !this._isImage(path))
+            return; // GNOME cannot show videos
+        this._sentWallpaper = path;
+        const keys = ['picture-uri', 'picture-uri-dark'];
+        const dark = this._interface.get_string('color-scheme') === 'prefer-dark';
+        if (this._background.get_string(keys[Number(dark)]) === uri)
+            return;
+        this._setLastWallpaper(`${uri} ${modified}`);
+        const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
+        settings.delay(); // both at once, so that no mixture is applied to Caelestia
+        keys.forEach(key => settings.set_string(key, uri));
+        settings.apply();
+    }
+
+    // Applies each change in GNOME once, so that a wallpaper chosen in Caelestia stays
+    _applyWallpaper() {
+        if (!this._background || this._wallpaperProc)
+            return;
+        const dark = this._interface.get_string('color-scheme') === 'prefer-dark';
+        const uri = this._background.get_string(dark ? 'picture-uri-dark' : 'picture-uri');
+        const path = uri ? Gio.File.new_for_uri(uri).get_path() : null;
+        this._watchWallpaper(path);
+        const modified = path && this._modified(Gio.File.new_for_path(path));
+        if (!modified)
+            return;
+        const wallpaper = `${uri} ${modified}`;
+        const last = this._readText(`${this._wallpaperDir}/last-wallpaper`);
+        if (wallpaper === last)
+            return;
+        this._setLastWallpaper(wallpaper);
+        const current = this._readText(this._choice.get_path());
+        // The first time, the one already chosen in Caelestia wins
+        if ((!last && current) || !(this._isImage(path) || path.endsWith('/background')))
+            return;
+        // Caelestia knows pictures by their path. GNOME's apps overwrite one file with each
+        // new wallpaper, so give it a copy with a name of its own.
+        let source = path;
+        if (path === `${GLib.get_user_config_dir()}/background` || path === current) {
+            source = `${this._wallpaperDir}/wallpaper-${GLib.get_real_time()}`;
+            try {
+                Gio.File.new_for_path(path).copy(Gio.File.new_for_path(source), Gio.FileCopyFlags.NONE, null, null);
+            } catch (e) {
+                console.warn(`Caelestia: could not copy the wallpaper: ${e.message}`);
+                return;
+            }
+        }
+        this._sentWallpaper = source;
+        try {
+            this._wallpaperProc = Gio.Subprocess.new(
+                [`${GLib.get_home_dir()}/.local/bin/caelestia`, 'wallpaper', 'set', source],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+        } catch (e) {
+            console.warn(`Caelestia: could not set the wallpaper: ${e.message}`);
+            return;
+        }
+        this._wallpaperProc.wait_check_async(null, (proc, res) => {
+            this._wallpaperProc = null;
+            try {
+                proc.wait_check_finish(res);
+            } catch (e) {
+                console.warn(`Caelestia: could not set the wallpaper: ${e.message}`);
+            }
+            if (!this._choice)
+                return;
+            this._removeCopies();
+            // It may have changed again
+            this._applyWallpaper();
+            this._adoptWallpaper();
+        });
+    }
+
+    // Keeps only the copy that Caelestia shows
+    _removeCopies() {
+        const current = this._readText(this._choice.get_path());
+        const dir = Gio.File.new_for_path(this._wallpaperDir);
+        const files = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+        for (let info; (info = files.next_file(null));) {
+            const path = `${this._wallpaperDir}/${info.get_name()}`;
+            if (info.get_name().startsWith('wallpaper-') && path !== current)
+                GLib.unlink(path);
+        }
+        files.close(null);
+    }
+
+    // Files and the image viewer overwrite one file, which leaves the settings as they are
+    _watchWallpaper(path) {
+        if (path === (this._watched ?? null))
+            return;
+        this._watched = path;
+        this._watchMonitor?.cancel();
+        this._watchMonitor = null;
+        if (this._watchTimer) {
+            GLib.source_remove(this._watchTimer);
+            this._timers.delete(this._watchTimer);
+        }
+        this._watchTimer = 0;
+        if (!path)
+            return;
+        this._watchMonitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, null);
+        this._watchMonitor.connect('changed', () => {
+            // Wait until it is written completely
+            if (this._watchTimer) {
+                GLib.source_remove(this._watchTimer);
+                this._timers.delete(this._watchTimer);
+            }
+            this._watchTimer = this._after(WALLPAPER_DELAY_MS, () => {
+                this._watchTimer = 0;
+                this._applyWallpaper();
+            });
+        });
+    }
+
+    // Caelestia shows ~/.face. Unless there is one, use the picture from GNOME's settings.
+    _linkFace() {
+        const face = Gio.File.new_for_path(`${GLib.get_home_dir()}/.face`);
+        const icon = `/var/lib/AccountsService/icons/${GLib.get_user_name()}`;
+        if (face.query_exists(null) || !GLib.file_test(icon, GLib.FileTest.EXISTS))
+            return;
+        try {
+            face.make_symbolic_link(icon, null);
+        } catch (e) {
+            console.warn(`Caelestia: could not use the picture from GNOME: ${e.message}`);
+        }
     }
 
     // ---- Requests from Caelestia ----

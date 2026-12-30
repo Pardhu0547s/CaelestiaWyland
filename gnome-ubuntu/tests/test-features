@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""End-to-end test of panels, workspaces, previews, the clipboard, crashes and a second screen."""
+from testlib import *
+
+def hypr(*args):
+    return out(dir / "home/.local/lib/caelestia-gnome/bin/hyprctl", *args)
+def is_open(panel):
+    return ipc("drawers", "isOpen", panel)
+
+session = start()
+try:
+    ready(session)
+    monitors = js("Main.layoutManager.monitors.length")
+    windows = js(f"{EXT}._windows.size")
+    check("each screen has a bar", lambda: js(
+        f"[...{EXT}._layers.values()].filter(l=>l.ns==='caelestia-drawers').length"), monitors)
+    check("the shell knows every screen", lambda: len(json.loads(hypr("-j", "monitors"))), monitors)
+    for name, letter in (("dashboard", "g"), ("sidebar", "b"), ("utilities", "u"), ("session", "x")):
+        key(SUPER, ord(letter))
+        check(f"Super+{letter.upper()} opens the {name}", lambda: is_open(name), "1")
+        key(ESC); time.sleep(0.2)
+        if is_open(name) != "0":
+            key(SUPER, ord(letter))
+        check(f"and it closes", lambda: is_open(name), "0")
+
+    app = open_window()
+    check("a window is reported", lambda: [c["title"] for c in json.loads(hypr("-j", "clients"))], ["Test, window"], timeout=10)
+    check("it has the focus", lambda: js(FOCUS), "Test, window")
+    key(SUPER); check("the launcher takes the focus", lambda: str(js(FOCUS)).startswith("caelestia-layer:"))
+    key(ESC); check("the window gets it back", lambda: js(FOCUS), "Test, window")
+    js(f"globalThis.R=null;{EXT}._preview({WIN}.get_id().toString(16)).then(p=>R=p);1")
+    check("a preview is made", lambda: pathlib.Path(js("R") or "/none").exists())
+    hypr("dispatch", 'hl.dsp.focus({ workspace = "2" })')
+    check("switching workspace works", lambda: js("global.workspace_manager.get_active_workspace_index()"), 1)
+    hypr("dispatch", 'hl.dsp.focus({ workspace = "1" })')
+    check("and back", lambda: js("global.workspace_manager.get_active_workspace_index()"), 0)
+
+    js("imports.gi.St.Clipboard.get_default().set_text(imports.gi.St.ClipboardType.CLIPBOARD,'copied text');1")
+    check("copied text is kept", lambda: "copied text" in out("cliphist", "list"))
+
+    log = dir / "gnome-shell.log"
+    pid = js(f"{EXT}._pid")
+    os.kill(pid, signal.SIGKILL)
+    check("after a crash the shell comes back", lambda: js(f"{EXT}._pid") != pid and js(f"{EXT}._active===true"), timeout=20)
+    for _ in range(3):
+        for what in ("disable", "enable"):
+            js(f"Main.extensionManager.{what}Extension('caelestia-gnome@local');1"); time.sleep(0.5)
+    check("it survives being turned off and on", lambda: js(f"{EXT}._active===true&&{EXT}._windows.size"), windows, timeout=20)
+    owner = lambda name: out("gdbus", "call", "--session", "-d", "org.freedesktop.DBus", "-o", "/org/freedesktop/DBus",
+                             "-m", "org.freedesktop.DBus.GetNameOwner", name)
+    check("Caelestia shows the notifications", lambda: owner("org.freedesktop.Notifications") not in
+          ("", owner("org.gnome.Shell.Notifications")), timeout=10)
+    time.sleep(2) # a key pressed while the shell is still starting can get lost
+    key(SUPER)
+    check("and still works", lambda: is_open("launcher"), "1", timeout=10)
+    app.kill()
+finally:
+    finish(session)
+report("shell stopped after")

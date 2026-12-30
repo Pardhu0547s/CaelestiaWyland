@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""End-to-end test of the login screen. Nothing here can log in: fake-gdm checks the password."""
+from testlib import *
+import testlib
+
+ENTER = 0xff0d
+def shot(name):
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+
+LOGIN = "Main.extensionManager.lookup('caelestia-login@caelestia-dots.github.io').stateObj"
+DIALOG = "Main.screenShield._dialog"
+def greeter(name):
+    os.environ["GREETER"] = "1"
+    s = start()
+    check(f"{name}: the login screen lists the user", lambda: js(f"{DIALOG}?._userList._items.size"), 1, timeout=25)
+    return s
+def type(text):
+    for c in text:
+        key(*([0xffe1] if c.isupper() else []), ord(c))
+def logins():
+    return (dir / "logins").read_text().split("\n")[:-1]
+
+theme = {"primary": "ff8800", "surface": "101010"}
+scheme = dir / "login-scheme.json"
+dir.mkdir(parents=True, exist_ok=True)
+scheme.write_text(json.dumps({"colours": theme}))
+
+session = greeter("Caelestia")
+try:
+    check("the card is shown", lambda: js(f"{LOGIN}._backdrop?.mapped"))
+    check("with the user's colours", lambda: '#ff8800' in pathlib.Path(js(f"{LOGIN}._sheet.get_path()")).read_text())
+    time.sleep(1); shot("login-list")
+    key(ENTER)
+    check("Enter picks the user", lambda: js(f"{DIALOG}._authPrompt.visible"))
+    check("the clock and the prompt do not overlap", lambda: js(
+        f"const a={LOGIN}._date,b={DIALOG}._authPrompt._userWell;"
+        "b.get_transformed_position()[1]>=a.get_transformed_position()[1]+a.height"))
+    time.sleep(1.5); shot("login-prompt")
+    type("nope"); key(ENTER)
+    check("a wrong password is refused", logins, ["wrong password"])
+    time.sleep(1.5); shot("login-wrong")
+    type("Test1y"); key(ENTER)
+    check("the right password logs in", logins, ["wrong password", "session started"])
+finally:
+    finish(session)
+
+scheme.write_text('{"colours": {"primary": "red; } * { color: red", "surface": 5}}')
+(dir / "logins").unlink()
+session = greeter("Damaged data")
+try:
+    check("the card falls back to its own colours", lambda: js(f"{LOGIN}._backdrop?.mapped"))
+    key(ENTER); time.sleep(2); shot("login-damaged")
+    type("Test1y"); key(ENTER)
+    check("logging in still works", logins, ["session started"])
+    js(f"{LOGIN}._loadStyle=()=>{{throw new Error('test')}};{LOGIN}._rebuild();1")
+    check("an error leaves GDM's own login screen", lambda: js(
+        f"JSON.stringify([!!{LOGIN}._backdrop,{DIALOG}._authPrompt.translation_y])"), [False, 0])
+finally:
+    finish(session)
+os.environ.pop("GREETER")
+print(f"{testlib.failures} failed; logs and screenshots in {dir}")
+sys.exit(bool(testlib.failures))

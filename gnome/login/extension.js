@@ -22,6 +22,7 @@ const CARD_HEIGHT = 0.7;
 const DESIGN_HEIGHT = 630;
 const ASPECT = 16 / 9;
 const PROMPT_OFFSET = 100;
+const PROMPT_GAP = 12;
 
 export default class CaelestiaLoginExtension extends Extension {
     enable() {
@@ -231,6 +232,17 @@ export default class CaelestiaLoginExtension extends Extension {
         }
     }
 
+    /** Some distributions' themes place the prompt higher, where it would cover the date. */
+    _clearDate(dialog, offset) {
+        const prompt = dialog._authPrompt;
+        if (!this._date?.mapped || !prompt.mapped)
+            return;
+        const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+        const bottom = this._date.get_transformed_position()[1] + this._date.height + PROMPT_GAP * this._unit * scaleFactor;
+        const top = prompt._userWell.get_transformed_position()[1] - prompt.translation_y;
+        prompt.translation_y = Math.round(Math.max(offset, bottom - top));
+    }
+
     /** Makes room for the clock above GDM's prompt. */
     _adjustDialog(dialog, active = !!this._backdrop) {
         if (!dialog._authPrompt || !dialog._userSelectionBox)
@@ -239,6 +251,10 @@ export default class CaelestiaLoginExtension extends Extension {
         const offset = active ? Math.round(PROMPT_OFFSET * this._unit * scaleFactor) : 0;
         dialog._authPrompt.translation_y = offset;
         dialog._userSelectionBox.translation_y = offset;
+        const well = dialog._authPrompt._userWell;
+        well?.disconnectObject(this);
+        if (active)
+            well?.connectObject('notify::allocation', () => this._clearDate(dialog, offset), this);
         // The card shows the message. The dialog changes the opacity and visibility itself.
         const scale = active ? 0 : 1;
         dialog._bannerView?.set_scale(scale, scale);

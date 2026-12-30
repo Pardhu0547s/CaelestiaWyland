@@ -193,7 +193,7 @@ pub fn relayout_with(ctx: &Shared, xdg_configure: Option<(u64, u32)>) {
                     configures.push((l.list[i].surface.clone(), serial, r));
                 }
                 let s = &mut l.list[i];
-                let msg = json!({"t": "layer", "id": s.id, "ns": s.namespace, "layer": s.current.layer,
+                let msg = json!({"t": "layer", "id": s.id, "ns": s.namespace, "monitor": mi, "layer": s.current.layer,
                     "keyboard": s.current.keyboard, "x": r.x, "y": r.y, "w": r.w, "h": r.h});
                 if s.announced.as_ref() != Some(&msg) {
                     s.announced = Some(msg.clone());

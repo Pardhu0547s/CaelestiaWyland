@@ -1,6 +1,9 @@
-# Caelestia on GNOME Wayland
+# Caelestia on GNOME Wayland (Ubuntu)
 
 Runs the Caelestia shell inside a normal GNOME session. Hyprland is not needed.
+
+This is the Ubuntu version. [`../gnome`](../gnome/README.md) is a separate one, built for Fedora; the lock
+screen, login screen and wallpaper sync here come from it. Do not turn both extensions on together.
 
 Caelestia expects Hyprland and Wayland protocols that GNOME does not have. Three pieces fill the gap:
 
@@ -97,6 +100,41 @@ gnome-extensions disable ubuntu-dock@ubuntu.com
 gnome-extensions enable caelestia-gnome@local
 ```
 
+## Lock screen
+
+GNOME locks the session and stays in charge of it. Caelestia's lock screen is drawn on top, checks the
+password, and then asks GNOME to unlock. If Caelestia crashes, the session stays locked with GNOME's own prompt.
+
+**Ctrl+Alt+Escape shows GNOME's prompt**, in case Caelestia does not accept the password. To always use GNOME's,
+set `"lock": {"enabled": false}` in `~/.config/caelestia/shell.json`.
+
+## Wallpaper
+
+A wallpaper chosen in GNOME is used in Caelestia, and the other way round. To turn that off, set
+`SYNC_WALLPAPER` to `false` at the top of `extension.js`. `HIDE_APP_GRID` there brings GNOME's app grid back.
+
+## Login screen (optional)
+
+```sh
+sudo ./gnome-ubuntu/install-login-screen.sh
+```
+
+This gives the login screen the same look, with your current colours. GDM still checks the password. Add
+`--uninstall` to undo it. It has only been tested with a stand-in for GDM. If you are ever stuck there, press
+Ctrl+Alt+F3, log in and run it with `--uninstall`.
+
+## Tests
+
+`cargo test` in `caelestia-gnome-bridge`, and the scripts in `tests/`, which use a separate desktop and a fake
+password (they need the `dbus-daemon` package):
+
+```sh
+./gnome-ubuntu/tests/test-lock
+./gnome-ubuntu/tests/test-desktop
+./gnome-ubuntu/tests/test-features
+./gnome-ubuntu/tests/test-login
+```
+
 ## Turning it off
 
 ```sh
@@ -109,6 +147,6 @@ GNOME's own top bar comes back straight away.
 
 - The clipboard history keeps the last 200 items on disk, unencrypted. Copies that password managers mark as
   secret are skipped. `>clear` in the launcher deletes everything.
-- Lock screen and idle timers are left to GNOME (`config/shell.json`).
+- Idle timers are left to GNOME (`config/shell.json`).
 - Caelestia's own screenshot tool and its screen recorder do not work here. Use GNOME's.
 - After changing settings pages, run `make-search-index.py` in a patched shell to refresh the settings search.

@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""End-to-end test of wallpapers, the overview, the stop button and window placement."""
+from testlib import *
+
+state = dir / "home/.local/state"
+path, last = state / "caelestia/wallpaper/path.txt", state / "caelestia-gnome/last-wallpaper"
+images = sorted(pathlib.Path("/usr/share/backgrounds").glob("*.png"))[:3] + \
+    sorted(pathlib.Path("/usr/share/backgrounds").glob("*.jpg"))[:3]
+KEYS = ("picture-uri", "picture-uri-dark")
+def gsettings(*args):
+    return out("gsettings", *args)
+def gnome_wallpaper(p):
+    for k in KEYS:
+        gsettings("set", "org.gnome.desktop.background", k, p.as_uri())
+def gnome_shows():
+    return [gsettings("get", "org.gnome.desktop.background", k).strip("'") for k in KEYS]
+def primary():
+    return json.loads((state / "caelestia/scheme.json").read_text())["colours"]["primary"]
+
+session = start()
+try:
+    ready(session)
+    out("caelestia", "scheme", "set", "-n", "dynamic")
+    a, b, c = images[:3]
+    gnome_wallpaper(a)
+    check("a wallpaper set in GNOME reaches Caelestia", path.read_text, str(a), timeout=15)
+    before = primary()
+    gnome_wallpaper(b)
+    check("so does the next one", path.read_text, str(b), timeout=15)
+    check("the colours follow", lambda: primary() != before, timeout=10)
+    out("caelestia", "wallpaper", "set", str(c))
+    check("a wallpaper set in Caelestia reaches GNOME", gnome_shows, [c.as_uri()] * 2, timeout=10)
+    time.sleep(2)
+    check("and stays in Caelestia", path.read_text, str(c))
+
+    own = dir / "home/.config/background" # what Files and the image viewer overwrite
+    own.write_bytes(a.read_bytes()); gnome_wallpaper(own)
+    check("an overwritten file is copied", lambda: path.read_text().startswith(str(state / "caelestia-gnome/wallpaper-")), timeout=15)
+    first = path.read_text()
+    own.write_bytes(b.read_bytes())
+    check("a second change of the same file is noticed", lambda: path.read_text() != first, timeout=15)
+    check("only one copy is kept", lambda: len(list((state / "caelestia-gnome").glob("wallpaper-*"))), 1)
+    check("GNOME keeps the file it was given", gnome_shows, [own.as_uri()] * 2)
+
+    check("the overview is closed", lambda: js("Main.overview.visible"), False)
+    key(SUPER)
+    check("Super opens the launcher", lambda: ipc("drawers", "isOpen", "launcher"), "1")
+    check("and not the overview", lambda: js("Main.overview.visible"), False)
+    key(SUPER)
+    check("Super closes it again", lambda: ipc("drawers", "isOpen", "launcher"), "0")
+    js("Main.overview.showApps();1"); time.sleep(0.7)
+    check("the app grid does not open", lambda: js("Main.overview.visible"), False)
+    js("Main.overview.show();1")
+    check("the overview still opens", lambda: js("Main.overview.visible"))
+    js("Main.overview.show(2);1"); time.sleep(0.5)
+    js("Main.overview.hide();1")
+    check("and closes", lambda: js("Main.overview.visible"), False)
+
+    box = f"{EXT}._stopButtons"
+    check("no stop button without a recording", lambda: js(f"{box}.visible"), False)
+    js("Main.panel.statusArea.screenRecording.visible=true;1")
+    check("the stop button shows while recording", lambda: js(f"{box}.visible&&{box}.mapped&&{box}.height>10"))
+    subprocess.run([here / "test-shot", dir, dir / "stop.png"])
+    js("Main.panel.statusArea.screenRecording.visible=false;1")
+    check("and goes away", lambda: js(f"{box}.visible"), False)
+
+    app = open_window()
+    check("a window opens", lambda: js(f"!!{WIN}"), timeout=10)
+    js(f"{WIN}.maximize();1"); time.sleep(1)
+    check("it reaches one pixel under the frame", lambda: js(
+        f"const r={WIN}.get_frame_rect(),s={EXT}._struts[0];"
+        "JSON.stringify([r.x-s.left,r.y-s.top,r.x+r.width+s.right-global.stage.width])"), [-1, -1, 1])
+    subprocess.run([here / "test-shot", dir, dir / "window.png"])
+    app.kill()
+
+    js("Main.extensionManager.disableExtension('caelestia-gnome@local');1")
+    check("turning it off brings the panel back", lambda: js("Main.layoutManager.panelBox.visible"))
+    check("with the buttons in it", lambda: js("Main.panel.contains(Main.panel.statusArea.screenRecording.container)"))
+    js("Main.overview.showApps();1")
+    check("and the app grid", lambda: js("Main.overview.visible"))
+    js("Main.overview.hide();Main.extensionManager.enableExtension('caelestia-gnome@local');1")
+    check("it can be turned on again", lambda: js(f"{EXT}._active===true"), timeout=20)
+finally:
+    finish(session)
+report()
