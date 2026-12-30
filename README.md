@@ -20,7 +20,7 @@ https://github.com/user-attachments/assets/0840f496-575c-4ca6-83a8-87bb01a85c5f
 
 ## GNOME
 
-This fork can also run inside a GNOME Wayland session. See [`gnome/README.md`](gnome/README.md).
+This fork can also run inside a GNOME Wayland session. See [`gnome-ubuntu/README.md`](gnome-ubuntu/README.md).
 
 ## Installation
 

@@ -85,8 +85,8 @@ Rebuild Quickshell after Qt updates.
 ### 3. Shell, bridge and extension
 
 ```sh
-./gnome/install-shell.sh
-./gnome/install-bridge.sh
+./gnome-ubuntu/install-shell.sh
+./gnome-ubuntu/install-bridge.sh
 ```
 
 Log out and back in, then turn the extension on. Other docks and top bars overlap Caelestia, so turn
