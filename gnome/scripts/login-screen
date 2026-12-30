@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Makes GDM's login screen look like Caelestia's lock screen.
+# usage: sudo login-screen install | uninstall
+set -euo pipefail
+
+source=$(dirname "$(readlink -f "$0")")/../login
+uuid=caelestia-login@caelestia-dots.github.io
+extension=/usr/share/gnome-shell/extensions/$uuid
+theme=/usr/share/gnome-shell/gnome-shell-theme.gresource
+old=/usr/local/share/caelestia-login # used by an earlier version
+settings=/etc/dconf/db/gdm.d/96-caelestia-login
+lock=/etc/dconf/db/gdm.d/locks/96-caelestia-login
+
+if [[ $EUID != 0 ]]; then
+    echo "run this with sudo" >&2
+    exit 1
+fi
+
+case ${1-} in
+install)
+    user=${SUDO_USER:?run this with sudo from your own account}
+    home=$(getent passwd "$user" | cut -d: -f6)
+    install -d "$extension" /etc/dconf/db/gdm.d/locks
+    install -m 644 -t "$extension" "$source"/{extension.js,metadata.json,style.css}
+    # The login screen keeps its own wallpaper, such as the one set with the GDM Settings app.
+    # The colours are made from it by the user's build, so with the user's rights only.
+    image=$(mktemp)
+    colours=$(mktemp)
+    trap 'rm -f "$image" "$colours"' EXIT
+    rm -f "$extension/scheme.json"
+    if gresource extract "$theme" /org/gnome/shell/theme/background > "$image" 2>/dev/null; then
+        chown "$user" "$image"
+        if runuser -u "$user" -- env HOME="$home" "$source/../scripts/caelestia-gnome" colours "$image" \
+                > "$colours" 2>/dev/null; then
+            install -m 644 "$colours" "$extension/scheme.json"
+        fi
+    fi
+    [[ -e $extension/scheme.json ]] ||
+        echo "note: no colours from a login wallpaper; Caelestia's default ones are used" >&2
+    rm -rf "$old"
+    # Only this extension runs on the login screen. The lock keeps older settings of GDM's
+    # own user from winning.
+    printf '[org/gnome/shell]\nenabled-extensions=["%s"]\ndisable-user-extensions=false\n' "$uuid" > "$settings"
+    printf '/org/gnome/shell/enabled-extensions\n/org/gnome/shell/disable-user-extensions\n' > "$lock"
+    if [[ ! -e /etc/dconf/profile/gdm && ! -e /usr/share/dconf/profile/gdm ]]; then
+        echo "note: GDM has no dconf profile here, so it will not load the extension" >&2
+    fi
+    command -v restorecon > /dev/null && restorecon -RF "$extension" "$settings" "$lock"
+    dconf update
+    echo "Installed. It shows the next time you log out."
+    echo "Run this again after changing the login screen's wallpaper, to match its colours."
+    echo "To undo: sudo $(readlink -f "$0") uninstall"
+    ;;
+uninstall)
+    rm -rf "$extension" "$old"
+    rm -f "$settings" "$lock"
+    dconf update
+    echo "Removed. The login screen is as before."
+    ;;
+*)
+    echo "usage: sudo $0 install | uninstall" >&2
+    exit 1
+    ;;
+esac

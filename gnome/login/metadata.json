@@ -1,0 +1,9 @@
+{
+  "uuid": "caelestia-login@caelestia-dots.github.io",
+  "name": "Caelestia login screen",
+  "description": "Makes GDM's login screen look like Caelestia's lock screen.",
+  "shell-version": ["51"],
+  "session-modes": ["gdm"],
+  "url": "https://github.com/caelestia-dots/shell",
+  "version-name": "0.1.0"
+}

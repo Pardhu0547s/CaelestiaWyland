@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""End-to-end test of the desktop. The lock screen has its own, test-lock."""
+from testlib import *
+
+# Shows up in the launcher, and tells what environment it was started with.
+(dir / "data/applications").mkdir(parents=True)
+(dir / "data/applications/probe.desktop").write_text(
+    f"[Desktop Entry]\nType=Application\nName=Zyx Probe\nExec=sh -c \"env > {dir}/probe.part; mv {dir}/probe.part {dir}/probe\"\n")
+
+session = start()
+app = None
+try:
+    check("shell maps its layers", lambda: js(
+        "global.display.list_all_windows().filter(w=>w.get_title()?.startsWith('caelestia-gnome-layer')).length>=6"), timeout=25)
+    check("the overview shown at login has Caelestia's wallpaper", lambda: js(CLONES), [True, True])
+    js("Main.overview.hide();1")
+    check("bar and borders reserve space", lambda: js(
+        "const a=global.workspace_manager.get_active_workspace().get_work_area_for_monitor(0);JSON.stringify([a.x,a.y])"), [59, 9])
+    check("GNOME panel is hidden", lambda: js("Main.panel.visible"), False)
+    check("shell layers stay out of alt-tab", lambda: js(
+        "global.display.get_tab_list(0,null).length"), 0)
+
+    monitors = len(os.environ.get("SIZE", "1").split())
+    check("every monitor has a bar", lambda: js("global.display.list_all_windows().filter(w=>"
+          "w.get_title()?.startsWith('caelestia-gnome-layer')&&w.get_window_type()===2&&w.get_frame_rect().width>1000).length"), monitors)
+    check("each monitor reserves its own space", lambda: js(
+        "JSON.stringify(Main.layoutManager.monitors.map(m=>global.workspace_manager.get_active_workspace()"
+        ".get_work_area_for_monitor(m.index).x-m.x))"), [59] * monitors)
+
+    (dir / "win.mjs").write_text(WINDOW)
+    app = subprocess.Popen(["gjs", "-m", dir / "win.mjs"], env=env())
+    check("new window gets focus", lambda: js(FOCUS), "Test, window")
+    check("shell sees the window", lambda: [c["title"] for c in json.loads(hypr("-j", "clients"))], ["Test, window"])
+    js(WIN + ".maximize();1")
+    check("maximized window respects the bar", lambda: js(
+        f"const r={WIN}.get_frame_rect();JSON.stringify([r.x,r.y,r.width,r.height])"), [59, 9, W - 68, H - 18])
+
+    # The window is red above blue; its preview is the only place next to the bar with either.
+    js(WIN + ".unmaximize();1"); time.sleep(0.5)
+    js(WIN + f".move_frame(true,{W - 520},100);1")
+    for y in (0, 6, 3):
+        move(30, H // 2 + y); time.sleep(0.2)
+    time.sleep(1.2)
+    check("the window popout has a live preview", lambda: js(EXT + "._captures.size"), 1)
+    subprocess.run([here / "test-shot", dir, dir / "preview.png"])
+    check("the preview shows the window", lambda: colours(dir / "preview.png", 70, 450), ["red", "blue"])
+    move(900, 600); time.sleep(1)
+    js(WIN + ".maximize();1")
+    check("closing the popout stops capturing", lambda: js(EXT + "._captures.size"), 0)
+    check("previews leave no files behind", lambda: len(list((dir / "run").glob("caelestia-gnome-preview-*"))), 0)
+
+    second = subprocess.run([here / "caelestia-gnome"], env=env(), capture_output=True, text=True, timeout=10)
+    check("a second copy refuses to start", lambda: "already running" in second.stderr and second.returncode != 0)
+
+    js("Main.overview.show();1"); time.sleep(1.2)
+    subprocess.run([here / "test-shot", dir, dir / "overview.png"])
+    check("the overview shows Caelestia's wallpaper", lambda: js(CLONES), [True, True])
+    CONTROLS = "Main.overview._overview.controls"
+    check("the app grid button is hidden", lambda: js(CONTROLS + ".dash._showAppsIcon.visible"), False)
+    grid = lambda: js(CONTROLS + "._stateAdjustment.value")
+    key(SUPER, ord("a")); js(CONTROLS + "._shiftState(imports.gi.Meta.MotionDirection.UP);1"); time.sleep(0.6)
+    check("the app grid cannot be opened", grid, 1)
+    check("swiping stops before the app grid", lambda: js(
+        f"let p; {CONTROLS}.gestureBegin({{confirmSwipe:(d,points)=>p=points}}); {CONTROLS}.gestureEnd(1,0,null); JSON.stringify(p)"), [0, 1])
+    js("Main.overview.hide();1"); time.sleep(0.8)
+    key(SUPER, ord("a")); time.sleep(0.6)
+    check("nor from the desktop", lambda: js("Main.overview.visible"), False)
+    check("leaving the overview cleans up", lambda: js(EXT + "._backgrounds.size"), 0)
+
+    before = js(LAYERS)
+    time.sleep(1)
+    # Like GNOME's own handler, which other extensions connect again when they are turned off.
+    js("global.display.connect('overlay-key', () => Main.overview.toggle());1")
+    key(SUPER)
+    check("Super opens the launcher", lambda: ipc("drawers", "isOpen", "launcher"), "1")
+    check("and not the overview", lambda: js("Main.overview.visible"), False)
+    check("launcher has keyboard focus", lambda: js(FOCUS).startswith("caelestia-gnome-layer"))
+    time.sleep(1); [key(ord(c)) for c in "wall"]; time.sleep(1)
+    subprocess.run([here / "test-shot", dir, dir / "launcher.png"])
+    key(ESC)
+    check("Escape closes the launcher", lambda: ipc("drawers", "isOpen", "launcher"), "0")
+    check("focus returns to the window", lambda: js(FOCUS), "Test, window")
+
+    time.sleep(1)
+    key(SUPER)
+    check("launcher opens again", lambda: ipc("drawers", "isOpen", "launcher"), "1")
+    time.sleep(0.7); click(W - 200, 200)
+    check("clicking a window closes the launcher", lambda: ipc("drawers", "isOpen", "launcher"), "0")
+
+    time.sleep(1); key(SUPER)
+    check("launcher opens for an app", lambda: ipc("drawers", "isOpen", "launcher"), "1")
+    time.sleep(1); [key(ord(c)) for c in "zyx"]; time.sleep(1); key(0xff0d)
+    check("the launcher starts an app", lambda: (dir / "probe").exists())
+    started = dict(l.split("=", 1) for l in (dir / "probe").read_text().splitlines() if "=" in l)
+    check("which gets the session's display", lambda: started.get("WAYLAND_DISPLAY"), "wayland-test")
+    check("and none of the shell's own environment", lambda: sorted(n for n in started if n.startswith("CAELESTIA_") or n in (
+        "WAYLAND_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "QT_PLUGIN_PATH", "QML_IMPORT_PATH", "FONTCONFIG_FILE")
+        and started[n] != os.environ.get(n)), ["CAELESTIA_GNOME_SHELL", "CAELESTIA_LOGIN_SCHEME"]) # set by test-session
+    check("nor its path", lambda: started["PATH"], os.environ["PATH"])
+
+    move(W // 2, 1); time.sleep(1.5)
+    subprocess.run([here / "test-shot", dir, dir / "dashboard.png"])
+    check("hovering the top edge opens the dashboard", lambda: ipc("drawers", "isOpen", "dashboard"), "1")
+    move(900, 600)
+    check("leaving closes the dashboard", lambda: ipc("drawers", "isOpen", "dashboard"), "0")
+
+    hypr("dispatch", 'hl.dsp.focus({ workspace = "2" })')
+    check("workspace switch reaches GNOME", lambda: js("global.workspace_manager.get_active_workspace_index()"), 1)
+    check("shell sees the switch", lambda: json.loads(hypr("-j", "activeworkspace"))["id"], 2)
+    addr = json.loads(hypr("-j", "clients"))[0]["address"]
+    hypr("dispatch", f'hl.dsp.window.move({{ window = "address:{addr}", workspace = "2" }})')
+    check("window moves between workspaces", lambda: js(WIN + ".get_workspace().index()"), 1)
+    move(900, 600); time.sleep(1)
+    click(30, 175)
+    check("clicking the bar switches workspace", lambda: js("global.workspace_manager.get_active_workspace_index()"), 2)
+
+    BUTTON = "Main.panel.statusArea.screenRecording"
+    js("Main.screenshotUI.stopScreencast=function(){this._setScreencastInProgress(false)};"
+       "Main.screenshotUI._setScreencastInProgress(true);1"); time.sleep(0.5)
+    check("a stop button shows while recording", lambda: js(BUTTON + ".mapped"))
+    subprocess.run([here / "test-shot", dir, dir / "recording.png"])
+    x, y, w, h = js(f"const [x,y]={BUTTON}.get_transformed_position(); const [w,h]={BUTTON}.get_transformed_size();"
+                    "JSON.stringify([x,y,w,h])")
+    check("the stop button is inside the screen", lambda: x >= 60 and w > 10 and h > 10 and y + h <= H)
+    click(x + w / 2, y + h / 2)
+    check("clicking it stops the recording", lambda: js("Main.screenshotUI.screencast_in_progress"), False)
+    check("the stop button goes away", lambda: js(BUTTON + ".mapped"), False)
+
+    owner = lambda: out("busctl", "--user", f"--address={(dir / 'bus').read_text().strip()}", "status",
+                        "org.freedesktop.Notifications")
+    check("Caelestia owns notifications", lambda: "Comm=qs" in owner() or "quickshell" in owner())
+    out("notify-send", "Hello from GNOME", "Shown by Caelestia"); time.sleep(1.2)
+    subprocess.run([here / "test-shot", dir, dir / "notification.png"])
+
+    js(WIN + ".activate(global.get_current_time());" + WIN + ".make_fullscreen();1"); time.sleep(1.2)
+    check("shell sees fullscreen", lambda: json.loads(hypr("-j", "clients"))[0]["fullscreen"], 2)
+    subprocess.run([here / "test-shot", dir, dir / "fullscreen.png"])
+    js(WIN + ".unmake_fullscreen();1")
+
+    js("Main.sessionMode.pushMode('unlock-dialog');1")
+    check("extension pauses while locked", lambda: js("Main.panel.visible"))
+    js("Main.sessionMode.popMode('unlock-dialog');1")
+    check("shell survives locking", lambda: js("Main.panel.visible"), False)
+    check("layers are restored after unlocking", lambda: js(LAYERS), before)
+    check("Caelestia keeps notifications after unlocking", lambda: "Comm=qs" in owner() or "quickshell" in owner())
+
+    js("Main.extensionManager.disableExtension('caelestia-gnome@caelestia-dots.github.io');1")
+    check("disabling the extension restores the panel", lambda: js("Main.panel.visible"))
+    check("the stop buttons return to the panel", lambda: js(BUTTON + ".container.get_parent()===Main.panel._rightBox"))
+    check("the shell exits with it", lambda: not list((dir / "run/hypr").glob("caelestia-gnome-*")))
+finally:
+    if app:
+        app.terminate()
+    finish(session)
+report()

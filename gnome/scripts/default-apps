@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""usage: default-apps SHELL_JSON    replaces Caelestia's default apps that are not installed, unless one is chosen"""
+import json, shutil, sys
+path = sys.argv[1]
+settings = json.load(open(path))
+choices = {
+    "terminal": [["foot"], ["ptyxis", "--new-window", "--"], ["kgx", "--"], ["gnome-terminal", "--"], ["xterm", "-e"]],
+    "audio": [["pwvucontrol"], ["gnome-control-center", "sound"]],
+    "playback": [["mpv"], ["xdg-open"]],
+    "explorer": [["thunar"], ["nautilus", "--select"], ["xdg-open"]],
+}
+missing = {}
+for name, commands in choices.items():
+    found = next((c for c in commands if shutil.which(c[0])), None)
+    if found and found != commands[0] and name not in settings.get("general", {}).get("apps", {}):
+        missing[name] = found
+if missing:
+    settings.setdefault("general", {}).setdefault("apps", {}).update(missing)
+    with open(path, "w") as f:
+        json.dump(settings, f, indent=4)

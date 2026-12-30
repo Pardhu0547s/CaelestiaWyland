@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Starts the Caelestia shell inside a running GNOME Wayland session.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+prefix=$repo/.gnome/root/usr
+bridge=$repo/gnome/bridge/target/release/caelestia-gnome-bridge
+
+unset WAYLAND_SOCKET # stale if this was started from an application
+
+# The shell starts applications with the values from before this, see quickshell-app-environment.patch.
+if [[ -z ${CAELESTIA_GNOME_ENV-} ]]; then
+    export CAELESTIA_GNOME_ENV="PATH QML_IMPORT_PATH QT_PLUGIN_PATH FONTCONFIG_FILE QT_QPA_PLATFORM HYPRLAND_INSTANCE_SIGNATURE CAELESTIA_GNOME_SHELL"
+    for name in $CAELESTIA_GNOME_ENV; do
+        [[ ! -v $name ]] || export "CAELESTIA_GNOME_ENV_$name=${!name}"
+    done
+fi
+
+export PATH=$repo/.gnome/bin:$prefix/bin:$PATH
+export QML_IMPORT_PATH=$prefix/lib64/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
+export QT_PLUGIN_PATH=$prefix/lib64/qt6/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}
+export FONTCONFIG_FILE=$repo/.gnome/fonts.conf
+
+shell=${CAELESTIA_GNOME_SHELL:-$repo} # tests use a copy
+
+# `caelestia-gnome wallpaper [--dynamic] FILE` sets the wallpaper. A dynamic scheme gets new
+# colours from it; --dynamic switches to one if Caelestia still has its default colours.
+if [[ ${1-} == wallpaper ]]; then
+    shift
+    if [[ ${1-} == --dynamic ]]; then
+        shift
+        python3 - "${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/scheme.json" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+try:
+    scheme = json.load(open(path))
+except (OSError, ValueError):
+    scheme = {"mode": "dark", "colours": {}}
+if scheme.get("name", "caelestia") == "caelestia":
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f:
+        json.dump(scheme | {"name": "dynamic", "flavour": "tonalspot"}, f)
+    os.replace(path + ".new", path)
+PY
+    fi
+    export QT_QPA_PLATFORM=offscreen
+    file=$1
+    state=${XDG_STATE_HOME:-$HOME/.local/state}
+    copies=$state/caelestia-gnome
+    current=$(cat "$state/caelestia/wallpaper/path.txt" 2>/dev/null || true)
+    # Caelestia knows pictures by their path. GNOME's apps overwrite one file with each new
+    # wallpaper, so give it a copy with a name of its own.
+    if [[ $file == "${XDG_CONFIG_HOME:-$HOME/.config}/background" || $file == "$current" ]]; then
+        mkdir -p "$copies"
+        copy=$copies/wallpaper-$(date +%s%N)
+        cp -- "$file" "$copy"
+        file=$copy
+    fi
+    status=0
+    timeout 60 caelestia-gnome-wallpaper "$file" || status=$?
+    # Whatever happened, keep the copy that Caelestia shows.
+    current=$(cat "$state/caelestia/wallpaper/path.txt" 2>/dev/null || true)
+    for copy in "$copies"/wallpaper-*; do
+        [[ $copy == "$current" ]] || rm -f -- "$copy"
+    done
+    exit "$status"
+fi
+
+# `caelestia-gnome colours IMAGE` prints the scheme for an image, and changes nothing
+if [[ ${1-} == colours ]]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    export XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config XDG_CACHE_HOME=$tmp/cache
+    mkdir -p "$XDG_CONFIG_HOME/caelestia"
+    python3 "$repo/gnome/scripts/no-app-themes" "$XDG_CONFIG_HOME/caelestia/config.json"
+    "$0" wallpaper --dynamic "$2" >&2
+    cat "$XDG_STATE_HOME/caelestia/scheme.json"
+    exit
+fi
+
+# `caelestia-gnome ipc call drawers toggle launcher` and friends
+if [[ ${1-} == ipc ]]; then
+    exec qs -p "$shell" "$@"
+fi
+
+if [[ ${XDG_SESSION_TYPE-} != wayland && -z ${WAYLAND_DISPLAY-} ]]; then
+    echo "caelestia-gnome needs a GNOME Wayland session" >&2
+    exit 1
+fi
+
+# Caelestia shows ~/.face. Unless there is one, use the picture from GNOME's settings.
+if [[ ! -e $HOME/.face || -L $HOME/.face ]]; then
+    icon=$(busctl --timeout=2 get-property org.freedesktop.Accounts "/org/freedesktop/Accounts/User$UID" \
+        org.freedesktop.Accounts.User IconFile 2>/dev/null | cut -d'"' -f2) || true
+    icon=${icon:-/var/lib/AccountsService/icons/$(id -un)}
+    [[ ! -r $icon ]] || ln -sfn -- "$icon" "$HOME/.face"
+fi
+
+export QT_QPA_PLATFORM=wayland
+exec "$bridge" -- qs -p "$shell" "$@"

@@ -1,0 +1,5 @@
+#!/usr/bin/env python3
+"""usage: no-app-themes FILE    writes a Caelestia config.json that leaves other apps' themes alone"""
+import json, sys
+apps = "terminal hypr discord spicetify pandora fuzzel btop nvtop htop gtk qt warp chromium zed cava".split()
+json.dump({"theme": {"targets": dict.fromkeys(apps, False)}}, open(sys.argv[1], "w"), indent=4)

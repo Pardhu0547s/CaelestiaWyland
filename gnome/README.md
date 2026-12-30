@@ -1,0 +1,96 @@
+# Caelestia on GNOME (Wayland)
+
+Runs the unmodified Caelestia QML on GNOME Shell. Mutter has neither layer-shell nor
+Hyprland's IPC, so the first two of these pieces supply them:
+
+- `bridge/` (Rust) starts Quickshell and proxies its Wayland connection. It implements
+  `zwlr_layer_shell_v1`, `ext_session_lock_v1`, `hyprland_focus_grab_v1` and
+  `hyprland_global_shortcuts_v1`, serves Hyprland's IPC sockets, and doubles as `hyprctl`.
+- `extension/` (GNOME Shell) does what only the compositor can: placing the surfaces,
+  reserving space, focus, shortcuts, and reporting windows and workspaces.
+- `wallpaper/` (C++) sets a wallpaper through Caelestia's library, which computes the colours.
+- `login/` (GNOME Shell) is the login screen.
+
+Apps launched from the shell connect to GNOME directly, not through the bridge.
+
+## Use
+
+    gnome/scripts/build                  # no root needed; Fedora
+    gnome/scripts/install                # or --autostart, or --uninstall
+    # log out and in once
+    caelestia-gnome
+
+Stopping `caelestia-gnome` brings the normal GNOME panel, OSD and notifications back.
+
+| Keys | Action |
+| --- | --- |
+| Super (tap) | Launcher |
+| Super+K | Launcher, dashboard and OSD |
+| Super+Alt+D / S / U / X / N | Dashboard / sidebar / utilities / session / settings |
+
+While the screen is recorded or shared, GNOME's stop button sits at the bottom left.
+Ctrl+Shift+Alt+R also stops a recording.
+
+The overview stays on GNOME's own shortcut for it and on three-finger swipes, without the app
+grid, which the launcher replaces (`hide-app-grid`). Keys and behaviour are GSettings in
+`org.gnome.shell.extensions.caelestia-gnome`, for example:
+
+    gsettings --schemadir gnome/extension/schemas set \
+        org.gnome.shell.extensions.caelestia-gnome super-opens-launcher false
+
+`caelestia-gnome ipc call drawers toggle dashboard` works for scripts.
+
+## Wallpaper and colours
+
+Caelestia uses GNOME's wallpaper and takes its colours from it. A wallpaper chosen in Caelestia
+becomes GNOME's, too (type `>wallpaper ` in the launcher; scroll, swipe or drag the bar below to see
+all of them); the setting `follow-wallpaper` turns this off. Type `>scheme` in
+the launcher for other colours.
+
+Caelestia can also colour other apps (GTK, Qt, terminals, btop and more) by overwriting their
+theme files. `install` turns that off; `theme.targets` in `~/.config/caelestia/config.json` has
+a switch for each.
+
+## Applications
+
+Applications start with your own environment, not the one this port sets up for Caelestia.
+`install` picks a terminal, file manager and so on if Caelestia's defaults are not installed; its
+settings (Super+Alt+N) change them.
+
+## Lock screen
+
+The picture is `~/.face`. If you have none, it becomes a link to the one from GNOME's settings.
+
+GNOME locks the session (Super+L, idle, suspend) and stays in charge of it. Caelestia's lock
+screen is only drawn above GNOME's, which passes on the input. When Caelestia has checked the
+password, it asks GNOME to unlock. If Caelestia crashes, GNOME's prompt is left.
+
+Ctrl+Alt+Escape shows GNOME's prompt, in case Caelestia does not take the password. To always
+use GNOME's, put `{ "lock": { "enabled": false } }` in `~/.config/caelestia/shell.json`.
+
+Any program running as you could ask GNOME to unlock through the extension's socket. The same
+is true of `loginctl unlock-session`.
+
+## Login screen
+
+    sudo gnome/scripts/login-screen install      # or uninstall
+
+This gives GDM's login screen the look of the lock screen, but keeps its
+own wallpaper and takes the colours from that. Run it again after changing that wallpaper. GDM
+still lists the users and checks the password. If the extension fails, its plain login screen is
+left. Should you ever be stuck there, press Ctrl+Alt+F3, log in, and run it with `uninstall`.
+
+It replaces other extensions on the login screen.
+
+## Not available on GNOME
+
+- Caelestia's screenshot and region tools (use Print).
+- Special workspaces, idle actions, and compositor styling such as blur and game mode.
+
+## Tests
+
+    cargo test --manifest-path gnome/bridge/Cargo.toml
+    gnome/scripts/test-run     # headless GNOME; does not touch your session
+    gnome/scripts/test-wallpaper
+    gnome/scripts/test-lock    # the lock screen, with a fake password
+    gnome/scripts/test-login   # colours and the login screen, with a fake GDM

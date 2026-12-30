@@ -1,0 +1,71 @@
+diff --git a/src/core/iconimageprovider.cpp b/src/core/iconimageprovider.cpp
+index 1dbe3e7..16e2327 100644
+--- a/src/core/iconimageprovider.cpp
++++ b/src/core/iconimageprovider.cpp
+@@ -4,11 +4,17 @@
+ #include <qcolor.h>
+ #include <qicon.h>
+ #include <qlogging.h>
++#include <qmutex.h>
+ #include <qpainter.h>
+ #include <qpixmap.h>
+ #include <qsize.h>
+ #include <qstring.h>
+ 
++QMutex& IconImageProvider::themeMutex() {
++	static QMutex mutex;
++	return mutex;
++}
++
+ QPixmap
+ IconImageProvider::requestPixmap(const QString& id, QSize* size, const QSize& requestedSize) {
+ 	QString iconName;
+@@ -30,6 +36,10 @@ IconImageProvider::requestPixmap(const QString& id, QSize* size, const QSize& re
+ 		}
+ 	}
+ 
++	// Icons from the theme share lazily loaded pixmaps, and images are requested from both
++	// the main thread and the pixmap reader threads.
++	const QMutexLocker locker(&IconImageProvider::themeMutex());
++
+ 	auto icon = QIcon::fromTheme(iconName);
+ 	if (icon.isNull() && !fallbackName.isEmpty()) icon = QIcon::fromTheme(fallbackName);
+ 	if (icon.isNull() && !path.isEmpty()) icon = QPixmap(path);
+diff --git a/src/core/iconimageprovider.hpp b/src/core/iconimageprovider.hpp
+index 57e2604..1c088e8 100644
+--- a/src/core/iconimageprovider.hpp
++++ b/src/core/iconimageprovider.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <qmutex.h>
+ #include <qpixmap.h>
+ #include <qquickimageprovider.h>
+ 
+@@ -9,6 +10,9 @@ public:
+ 
+ 	QPixmap requestPixmap(const QString& id, QSize* size, const QSize& requestedSize) override;
+ 
++	// Must be held while using icons returned by QIcon::fromTheme.
++	static QMutex& themeMutex();
++
+ 	static QPixmap missingPixmap(const QSize& size);
+ 
+ 	static QString requestString(
+diff --git a/src/core/qmlglobal.cpp b/src/core/qmlglobal.cpp
+index 14991be..24bf757 100644
+--- a/src/core/qmlglobal.cpp
++++ b/src/core/qmlglobal.cpp
+@@ -335,7 +335,11 @@ QString QuickshellGlobal::iconPath(const QString& icon) {
+ }
+ 
+ QString QuickshellGlobal::iconPath(const QString& icon, bool check) {
+-	if (check && QIcon::fromTheme(icon).isNull()) return "";
++	if (check) {
++		const QMutexLocker locker(&IconImageProvider::themeMutex());
++		if (QIcon::fromTheme(icon).isNull()) return "";
++	}
++
+ 	return IconImageProvider::requestString(icon);
+ }
+ 

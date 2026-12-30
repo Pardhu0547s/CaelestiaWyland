@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.caelestia-gnome" path="/org/gnome/shell/extensions/caelestia-gnome/">
+    <key name="super-opens-launcher" type="b">
+      <default>true</default>
+      <summary>Tapping Super opens the Caelestia launcher instead of the overview</summary>
+    </key>
+    <key name="hide-app-grid" type="b">
+      <default>true</default>
+      <summary>Remove the app grid from the overview, as the launcher replaces it</summary>
+    </key>
+    <key name="hide-top-panel" type="b">
+      <default>true</default>
+      <summary>Hide the GNOME top panel while Caelestia is running</summary>
+    </key>
+    <key name="hide-osd" type="b">
+      <default>true</default>
+      <summary>Suppress the GNOME volume and brightness popups while Caelestia is running</summary>
+    </key>
+    <key name="replace-notifications" type="b">
+      <default>true</default>
+      <summary>Let Caelestia show application notifications while it is running</summary>
+    </key>
+    <key name="follow-wallpaper" type="b">
+      <default>true</default>
+      <summary>Use GNOME's wallpaper in Caelestia, until another one is chosen there</summary>
+    </key>
+    <key name="last-wallpaper" type="s">
+      <default>''</default>
+      <summary>The GNOME wallpaper that was last applied to Caelestia, and when its file was changed</summary>
+    </key>
+    <key name="colours-set-up" type="b">
+      <default>false</default>
+      <summary>Whether Caelestia was switched to colours from the wallpaper once</summary>
+    </key>
+    <key name="launcher" type="as">
+      <default>[]</default>
+      <summary>Toggle the launcher</summary>
+    </key>
+    <key name="showall" type="as">
+      <default><![CDATA[['<Super>k']]]></default>
+      <summary>Toggle launcher, dashboard and OSD</summary>
+    </key>
+    <key name="dashboard" type="as">
+      <default><![CDATA[['<Super><Alt>d']]]></default>
+      <summary>Toggle the dashboard</summary>
+    </key>
+    <key name="sidebar" type="as">
+      <default><![CDATA[['<Super><Alt>s']]]></default>
+      <summary>Toggle the sidebar</summary>
+    </key>
+    <key name="utilities" type="as">
+      <default><![CDATA[['<Super><Alt>u']]]></default>
+      <summary>Toggle the utilities panel</summary>
+    </key>
+    <key name="session" type="as">
+      <default><![CDATA[['<Super><Alt>x']]]></default>
+      <summary>Toggle the session menu</summary>
+    </key>
+    <key name="nexus" type="as">
+      <default><![CDATA[['<Super><Alt>n']]]></default>
+      <summary>Open the Caelestia settings</summary>
+    </key>
+  </schema>
+</schemalist>

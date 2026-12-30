@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# usage: test-shot DIR FILE.png    screenshots the test session
+set -euo pipefail
+rm -f "$2" "$2.part"
+# The file gets its name once it is complete.
+"$(dirname "$0")/test-eval" "$1" "
+    const {Gio, Shell} = imports.gi;
+    const part = Gio.File.new_for_path('$2.part');
+    const stream = part.replace(null, false, 0, null);
+    new Shell.Screenshot().screenshot(false, stream, () => {
+        stream.close(null);
+        part.move(Gio.File.new_for_path('$2'), Gio.FileCopyFlags.OVERWRITE, null, null);
+    }); 1" > /dev/null
+for _ in $(seq 60); do [[ -e $2 ]] && exit; sleep 0.1; done
+echo "no screenshot" >&2; exit 1

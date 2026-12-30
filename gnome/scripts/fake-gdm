@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Stands in for GDM and AccountsService on a test session's own system bus.
+
+One user exists, "tester", with the password "Test1y". Logins end up in the file given."""
+import sys, gi
+gi.require_version("Gdm", "1.0")
+from gi.repository import Gdm, Gio, GLib
+
+log = open(sys.argv[1], "a", buffering=1)
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+keep = []
+
+def connected(server, connection):
+    verifier, greeter = Gdm.UserVerifierSkeleton(), Gdm.GreeterSkeleton()
+    def begin(obj, call, service, user=None):
+        obj.complete_begin_verification_for_user(call) if user else obj.complete_begin_verification(call)
+        obj.emit("conversation-started", service)
+        obj.emit("secret-info-query", service, "Password:")
+        return True
+    def answer(obj, call, service, text):
+        obj.complete_answer_query(call)
+        if text == "Test1y":
+            obj.emit("verification-complete", service)
+            greeter.emit("session-opened", service, "id")
+        else:
+            log.write("wrong password\n")
+            obj.emit("problem", service, "Sorry, that didn’t work. Please try again.")
+            obj.emit("verification-failed", service)
+            obj.emit("conversation-stopped", service)
+        return True
+    def start(obj, call, service, ready):
+        obj.complete_start_session_when_ready(call)
+        log.write("session started\n")
+        return True
+    done = lambda name: lambda obj, call, *a: getattr(obj, "complete_" + name)(call) or True
+    verifier.connect("handle-begin-verification", begin)
+    verifier.connect("handle-begin-verification-for-user", begin)
+    verifier.connect("handle-answer-query", answer)
+    verifier.connect("handle-cancel", done("cancel"))
+    verifier.connect("handle-enable-extensions", done("enable_extensions"))
+    greeter.connect("handle-select-user", done("select_user"))
+    greeter.connect("handle-select-session", done("select_session"))
+    greeter.connect("handle-start-session-when-ready", start)
+    greeter.connect("handle-get-timed-login-details",
+                    lambda o, c: o.complete_get_timed_login_details(c, False, "", 0) or True)
+    for skeleton in (verifier, greeter):
+        skeleton.export(connection, "/org/gnome/DisplayManager/Session")
+    keep.append((connection, verifier, greeter))
+    return True
+
+server = Gio.DBusServer.new_sync("unix:tmpdir=/tmp", Gio.DBusServerFlags.NONE, Gio.dbus_generate_guid(), None, None)
+server.connect("new-connection", connected)
+server.start()
+
+manager = Gdm.ManagerSkeleton(version="51")
+manager.connect("handle-open-session", lambda o, c: o.complete_open_session(c, server.get_client_address()) or True)
+# What GDM answers when the user has no session yet.
+manager.connect("handle-open-reauthentication-channel", lambda o, c, user:
+                c.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "No session available") or True)
+manager.connect("handle-register-display", lambda o, c, *a: o.complete_register_display(c) or True)
+manager.connect("handle-register-session", lambda o, c, *a: o.complete_register_session(c) or True)
+manager.export(bus, "/org/gnome/DisplayManager/Manager")
+
+PATH = "/org/freedesktop/Accounts/User4242"
+USER = {"Uid": 4242, "UserName": "tester", "RealName": "Test User", "HomeDirectory": "/nonexistent",
+        "Shell": "/bin/bash", "LocalAccount": True, "AccountType": 1}
+ZERO = {"s": "", "b": False, "t": 0, "x": 0, "i": 0, "u": 0, "as": [], "a{ss}": {}}
+
+def export(name, path, methods, props):
+    xml = open(f"/usr/share/dbus-1/interfaces/{name}.xml").read()
+    info = next(i for i in Gio.DBusNodeInfo.new_for_xml(xml).interfaces if i.name == name)
+    types = {p.name: p.signature for p in info.properties}
+    def call(conn, sender, path, iface, method, args, invocation):
+        invocation.return_value(methods(method))
+    def get(conn, sender, path, iface, prop):
+        return GLib.Variant(types[prop], props.get(prop, ZERO.get(types[prop], [])))
+    bus.register_object(path, info, call, get, None)
+
+found = lambda method: GLib.Variant("(ao)", ([PATH],)) if method == "ListCachedUsers" else \
+    GLib.Variant("(o)", (PATH,)) if method.startswith("FindUser") else None
+export("org.freedesktop.Accounts", "/org/freedesktop/Accounts", found, {"HasMultipleUsers": False})
+export("org.freedesktop.Accounts.User", PATH, lambda method: None, USER)
+
+if len(sys.argv) > 2: # the login screen looks for the session that was opened
+    LOGIND = '<node><interface name="org.freedesktop.login1.Manager"><method name="ListSessions">' \
+        '<arg type="a(susso)" direction="out"/></method></interface></node>'
+    bus.register_object("/org/freedesktop/login1", Gio.DBusNodeInfo.new_for_xml(LOGIND).interfaces[0],
+                        lambda *a: a[6].return_value(GLib.Variant("(a(susso))", (
+                            [("id", 4242, "tester", "seat0", "/org/freedesktop/login1/session/id")],))), None, None)
+    Gio.bus_own_name_on_connection(bus, "org.freedesktop.login1", 0, None, None)
+Gio.bus_own_name_on_connection(bus, "org.freedesktop.Accounts", 0, None, None)
+Gio.bus_own_name_on_connection(bus, "org.gnome.DisplayManager", 0, None, None)
+GLib.MainLoop().run()

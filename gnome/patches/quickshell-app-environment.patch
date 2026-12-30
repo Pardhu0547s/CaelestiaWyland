@@ -1,0 +1,36 @@
+diff -ru a/src/core/qmlglobal.cpp b/src/core/qmlglobal.cpp
+--- a/src/core/qmlglobal.cpp
++++ b/src/core/qmlglobal.cpp
+@@ -313,6 +313,20 @@
+ 	QProcess process;
+ 	qs::io::process::setupProcessEnvironment(&process, context.clearEnvironment, context.environment);
+ 
++	// Applications get the user's values of the variables that caelestia-gnome sets for the shell.
++	auto env = process.processEnvironment();
++	const auto names = env.value("CAELESTIA_GNOME_ENV").split(' ', Qt::SkipEmptyParts);
++	for (const auto& name: names) {
++		const auto saved = "CAELESTIA_GNOME_ENV_" + name;
++		if (!context.environment.contains(name)) {
++			if (env.contains(saved)) env.insert(name, env.value(saved));
++			else env.remove(name);
++		}
++		env.remove(saved);
++	}
++	env.remove("CAELESTIA_GNOME_ENV");
++	process.setProcessEnvironment(env);
++
+ 	if (!context.workingDirectory.isEmpty()) {
+ 		process.setWorkingDirectory(context.workingDirectory);
+ 	}
+diff -ru a/src/launch/launch.cpp b/src/launch/launch.cpp
+--- a/src/launch/launch.cpp
++++ b/src/launch/launch.cpp
+@@ -174,6 +174,8 @@
+ 	QsPaths::instance()->linkPathDir();
+ 
+ 	Common::INITIAL_ENVIRONMENT = QProcessEnvironment::systemEnvironment();
++	// Names this process's own connection to the compositor, which children do not have.
++	Common::INITIAL_ENVIRONMENT.remove("WAYLAND_SOCKET");
+ 
+ 	if (!pragmas.useSystemStyle) {
+ 		qunsetenv("QT_STYLE_OVERRIDE");
