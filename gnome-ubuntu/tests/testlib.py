@@ -110,7 +110,13 @@ def start():
     return subprocess.Popen([here / "session", dir], start_new_session=True,
                             stdout=(dir / "session.log").open("w"), stderr=subprocess.STDOUT)
 
+def log_lines():
+    log = dir / "gnome-shell.log"
+    return log.read_text().splitlines() if log.exists() else []
+
 def finish(session):
+    global tested
+    tested = len(log_lines()) # ending the session in the middle of things logs errors, too
     if session.poll() is None:
         os.killpg(session.pid, signal.SIGTERM)
         time.sleep(1.5) # for GNOME Shell to end the extension properly
@@ -136,7 +142,7 @@ def ready(session):
 
 def report(expected=None):
     """Fails on errors in the log too, except for those that contain the expected text."""
-    errors = [l for l in (dir / "gnome-shell.log").read_text().splitlines()
+    errors = [l for l in log_lines()[:tested]
               if ("JS ERROR" in l or "Caelestia:" in l) and not (expected and expected in l)]
     for line in errors:
         print("LOG  ", line)

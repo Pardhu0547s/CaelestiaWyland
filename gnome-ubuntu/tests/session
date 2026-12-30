@@ -19,6 +19,18 @@ if [[ ${2-} != inner ]]; then
     lib=$home/.local/lib/caelestia-gnome
     ln -sf "$here/caelestia-gnome-bridge/target/release/caelestia-gnome-bridge" "$lib/caelestia-gnome-bridge"
     ln -sf ../caelestia-gnome-bridge "$lib/bin/hyprctl"
+    ln -sf "$here/recorder/gpu-screen-recorder" "$lib/bin/gpu-screen-recorder"
+    # A prefix with builds to test in place of the installed ones
+    if [[ -n ${STAGE-} && -L $home/.local/bin ]]; then
+        rm "$home/.local/bin"; mkdir "$home/.local/bin"
+        ln -s "$real/.local/bin/"* "$home/.local/bin/"
+        ln -sf "$STAGE/bin/"* "$home/.local/bin/"
+    fi
+    # Recording needs the running sound and video server
+    mkdir -m 700 -p "$dir/run/pulse"
+    for p in pipewire-0 pulse/native; do
+        [[ ! -e $XDG_RUNTIME_DIR/$p ]] || ln -sfn "$XDG_RUNTIME_DIR/$p" "$dir/run/$p"
+    done
     ln -sfn "$here/extension/$uuid" "$ext/$uuid"
     ln -sfn "$repo/gnome/login" "$ext/caelestia-login@caelestia-dots.github.io"
     mkdir -p "$ext/early@localhost" "$ext/helper@localhost"
@@ -41,7 +53,7 @@ if [[ ${2-} != inner ]]; then
             "auth requisite pam_deny.so" "auth required pam_permit.so" > "$shell/assets/pam.d/passwd"
     fi
     exec env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" USER="$USER" LOGNAME="$USER" HOME="$home" SIZE="${SIZE-}" \
-        ${GREETER:+GREETER=1} XDG_RUNTIME_DIR="$dir/run" GSETTINGS_BACKEND=keyfile \
+        ${GREETER:+GREETER=1} ${STAGE:+LD_LIBRARY_PATH="$STAGE/lib"} XDG_RUNTIME_DIR="$dir/run" GSETTINGS_BACKEND=keyfile \
         XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME dbus-run-session -- "$0" "$dir" inner
 fi
 

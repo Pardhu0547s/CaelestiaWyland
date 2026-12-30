@@ -1,0 +1,173 @@
+diff --git a/include/caelestia/utils/hypr.hpp b/include/caelestia/utils/hypr.hpp
+index 51b3c5e..89b50f1 100644
+--- a/include/caelestia/utils/hypr.hpp
++++ b/include/caelestia/utils/hypr.hpp
+@@ -11,6 +11,7 @@ namespace caelestia::utils::hypr {
+ 
+ constexpr int k_timeoutMs = 5000;
+ 
++[[nodiscard]] bool onGnome();
+ [[nodiscard]] QString socketDir();
+ 
+ [[nodiscard]] std::optional<QByteArray> request(const QString& message);
+diff --git a/src/record/record.cpp b/src/record/record.cpp
+index 6bd544c..1c3d432 100644
+--- a/src/record/record.cpp
++++ b/src/record/record.cpp
+@@ -15,6 +15,7 @@
+ #include <csignal>
+ 
+ #include "caelestia/config/paths.hpp"
++#include "caelestia/utils/hypr.hpp"
+ #include "caelestia/utils/process.hpp"
+ 
+ namespace caelestia::record {
+@@ -40,6 +41,12 @@ struct PersistedData {
+     qint64 pausedTotal = 0;
+ };
+ 
++// gpu-screen-recorder needs a permission prompt for each recording on GNOME, so there is a stand-in
++QString recorderProgram() {
++    const auto standIn = QDir::homePath() + u"/.local/lib/caelestia-gnome/bin/gpu-screen-recorder"_s;
++    return utils::hypr::onGnome() && QFileInfo(standIn).isExecutable() ? standIn : k_recorder.toString();
++}
++
+ QString lockPath() {
+     return config::ConfigPaths::runtimeDir() + u"/record.lock"_s;
+ }
+@@ -225,7 +232,7 @@ bool start(const Options& options) {
+     QDir().mkpath(QFileInfo(options.output).absolutePath());
+ 
+     qint64 pid = 0;
+-    if (!utils::execDetached(k_recorder.toString(), arguments(options), &pid)) {
++    if (!utils::execDetached(recorderProgram(), arguments(options), &pid)) {
+         qCWarning(lcRecord) << "Unable to start" << k_recorder;
+         return false;
+     }
+diff --git a/src/screenshot/screenshot.cpp b/src/screenshot/screenshot.cpp
+index 8ab6fa8..b0cb105 100644
+--- a/src/screenshot/screenshot.cpp
++++ b/src/screenshot/screenshot.cpp
+@@ -2,11 +2,16 @@
+ 
+ #include <qbuffer.h>
+ #include <qdatetime.h>
++#include <qfile.h>
+ #include <qguiapplication.h>
+ #include <qscreen.h>
+ #include <qscreen_platform.h>
++#include <qthreadpool.h>
++
++#include <memory>
+ 
+ #include "caelestia/utils/cache.hpp"
++#include "caelestia/utils/hypr.hpp"
+ #include "capture.hpp"
+ #include "image.hpp"
+ 
+@@ -23,14 +28,42 @@ QFuture<QImage> failed() {
+     return QtFuture::makeReadyValueFuture(QImage());
+ }
+ 
+-QFuture<QImage> captureScreen(Globals& globals, const QScreen* screen) {
++// GNOME has no capture protocol, so Caelestia's extension saves a picture and answers with its path
++QFuture<QImage> captureOnGnome(const QScreen* screen) {
++    if (screen == nullptr)
++        return failed();
++
++    const auto promise = std::make_shared<QPromise<QImage>>();
++    auto future = promise->future();
++    promise->start();
++    QThreadPool::globalInstance()->start([promise, name = screen->name(), width = screen->size().width()] {
++        QImage image;
++        const auto path = QString::fromUtf8(utils::hypr::request(u"capture "_s + name).value_or(QByteArray()));
++        if (path.startsWith(u'/')) {
++            image.load(path, "PNG");
++            QFile::remove(path);
++        }
++        if (image.isNull())
++            qCWarning(lcScreenshot) << "GNOME did not capture" << name;
++        else
++            image.setDevicePixelRatio(static_cast<qreal>(image.width()) / width);
++        promise->addResult(image);
++        promise->finish();
++    });
++    return future;
++}
++
++QFuture<QImage> captureScreen(Globals* globals, const QScreen* screen) {
++    if (globals == nullptr)
++        return captureOnGnome(screen);
++
+     const auto* native = screen ? screen->nativeInterface<QNativeInterface::QWaylandScreen>() : nullptr;
+     if (native == nullptr) {
+         qCWarning(lcScreenshot) << "Screen is not a Wayland output";
+         return failed();
+     }
+ 
+-    return (new Capture(globals, native->output(), screen->size()))->future();
++    return (new Capture(*globals, native->output(), screen->size()))->future();
+ }
+ 
+ Globals* globalsIfSupported() {
+@@ -46,7 +79,7 @@ utils::FileCache& imageCache() {
+ } // namespace
+ 
+ bool isSupported() {
+-    return globalsIfSupported() != nullptr;
++    return globalsIfSupported() != nullptr || utils::hypr::onGnome();
+ }
+ 
+ QFuture<QImage> capture() {
+@@ -59,17 +92,17 @@ QFuture<QImage> capture() {
+ 
+ QFuture<QImage> capture(const QScreen* screen) {
+     auto* const globals = globalsIfSupported();
+-    if (globals == nullptr) {
++    if (globals == nullptr && !utils::hypr::onGnome()) {
+         qCWarning(lcScreenshot) << "Screen capture is not supported by the compositor";
+         return failed();
+     }
+ 
+-    return captureScreen(*globals, screen);
++    return captureScreen(globals, screen);
+ }
+ 
+ QFuture<QImage> capture(const QRect& region) {
+     auto* const globals = globalsIfSupported();
+-    if (globals == nullptr) {
++    if (globals == nullptr && !utils::hypr::onGnome()) {
+         qCWarning(lcScreenshot) << "Screen capture is not supported by the compositor";
+         return failed();
+     }
+@@ -90,7 +123,7 @@ QFuture<QImage> capture(const QRect& region) {
+     QList<QFuture<QImage>> futures;
+     for (const auto* screen : std::as_const(intersecting)) {
+         geometries << screen->geometry();
+-        futures << captureScreen(*globals, screen);
++        futures << captureScreen(globals, screen);
+     }
+ 
+     return QtFuture::whenAll(futures.begin(), futures.end())
+diff --git a/src/utils/hypr.cpp b/src/utils/hypr.cpp
+index 8fdf532..66c67fe 100644
+--- a/src/utils/hypr.cpp
++++ b/src/utils/hypr.cpp
+@@ -19,9 +19,16 @@ bool connect(QLocalSocket& socket) {
+ 
+ } // namespace
+ 
++bool onGnome() {
++    return qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(u':').contains(u"GNOME"_s);
++}
++
+ QString socketDir() {
+     const auto runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
+-    const auto signature = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
++    auto signature = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
++    // Programs that Caelestia did not start do not know the bridge that stands in for Hyprland
++    if (signature.isEmpty() && onGnome())
++        signature = u"caelestia-gnome"_s;
+     if (runtimeDir.isEmpty() || signature.isEmpty())
+         return {};
+ 

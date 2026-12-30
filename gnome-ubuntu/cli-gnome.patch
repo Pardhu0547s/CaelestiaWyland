@@ -22,17 +22,16 @@ index f07b05b..4f0f925 100644
          return exit;
 diff --git a/src/common/gnome.hpp b/src/common/gnome.hpp
 new file mode 100644
-index 0000000..0f8c89b
+index 0000000..251b978
 --- /dev/null
 +++ b/src/common/gnome.hpp
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,19 @@
 +#pragma once
 +
-+#include <qdir.h>
 +#include <qprocess.h>
 +#include <qstring.h>
 +
-+// GNOME lacks the protocols fuzzel and the capture code need, so the shell does the work there.
++// GNOME lacks the protocols fuzzel needs, so the shell does the work there.
 +namespace caelestia::cli::common::gnome {
 +
 +using Qt::StringLiterals::operator""_s;
@@ -43,10 +42,6 @@ index 0000000..0f8c89b
 +
 +inline int openLauncher(const QString& query) {
 +    return QProcess::execute(u"qs"_s, { u"-c"_s, u"caelestia"_s, u"ipc"_s, u"call"_s, u"launcher"_s, u"search"_s, query });
-+}
-+
-+inline int openScreenshotTool() {
-+    return QProcess::execute(QDir::homePath() + u"/.local/lib/caelestia-gnome/bin/hyprctl"_s, { u"screenshot"_s });
 +}
 +
 +} // namespace caelestia::cli::common::gnome
@@ -72,29 +67,3 @@ index e37b7d4..f5575ec 100644
      QProcess fuzzel;
      fuzzel.setProcessChannelMode(QProcess::ForwardedErrorChannel);
      const auto exit = run(fuzzel, u"fuzzel"_s, { u"--dmenu"_s, u"--placeholder=Type to search emojis"_s }, data());
-diff --git a/src/screenshot/screenshot.cpp b/src/screenshot/screenshot.cpp
-index 813d9f2..e2d7f89 100644
---- a/src/screenshot/screenshot.cpp
-+++ b/src/screenshot/screenshot.cpp
-@@ -17,6 +17,7 @@
- 
- #include "common/error.hpp"
- #include "common/future.hpp"
-+#include "common/gnome.hpp"
- #include "common/target.hpp"
- #include "parser/node.hpp"
- #include "screenshot/notify.hpp"
-@@ -180,6 +181,13 @@ int captureRegion(const Args& args, const parser::Context& context) {
- }
- 
- int run(const Args& args, const parser::Context& context) {
-+    if (common::gnome::active()) {
-+        if (!args.geometry.isEmpty() || !args.savePath.isEmpty() || args.edit || args.clipboard || args.quiet)
-+            return common::printError(
-+                u"On GNOME this opens the screenshot tool and takes no options"_s, context.json);
-+        return common::gnome::openScreenshotTool();
-+    }
-+
-     if (args.target == common::Target::Region || !args.geometry.isEmpty())
-         return captureRegion(args, context);
- 

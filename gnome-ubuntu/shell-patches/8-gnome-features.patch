@@ -265,8 +265,8 @@ index 1b7e88d..4cee998 100644
 +        {
 +            name: "Screenshot",
 +            icon: "screenshot_region",
-+            description: "Capture or record an area, a window or the screen",
-+            command: ["hyprctl", "screenshot"]
++            description: "Capture an area or a window and draw on it",
++            command: ["sh", "-c", "sleep 0.4; exec caelestia screenshot region --edit"]
 +        },
 +        {
 +            name: "Clear clipboard",

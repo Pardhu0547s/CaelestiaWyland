@@ -47,7 +47,7 @@
     },
     "utilities": {
         "cards": {
-            "recorder": false
+            "recorder": true
         },
         "quickToggles": [
             {
@@ -68,7 +68,7 @@
             },
             {
                 "id": "gameMode",
-                "enabled": false
+                "enabled": true
             },
             {
                 "id": "wallpaperPlaying",

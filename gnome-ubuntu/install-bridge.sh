@@ -8,5 +8,6 @@ PATH="$HOME/.cargo/bin:$PATH" cargo build --release --quiet --manifest-path "$he
 mkdir -p "$lib/bin" "$ext"
 install -m755 "$here/caelestia-gnome-bridge/target/release/caelestia-gnome-bridge" "$lib/caelestia-gnome-bridge"
 ln -sf ../caelestia-gnome-bridge "$lib/bin/hyprctl"
+install -m755 "$here/recorder/gpu-screen-recorder" "$lib/bin/gpu-screen-recorder"
 cp "$here/extension/caelestia-gnome@local/"* "$ext/"
 echo "Installed. Log out and back in to load changes to the extension."

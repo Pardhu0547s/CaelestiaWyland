@@ -43,6 +43,49 @@ fn by_key<'a>(state: &'a Value, list: &str, key: &str) -> BTreeMap<String, &'a V
         .collect()
 }
 
+const SPECIAL: &str = "special:";
+
+/// Special workspaces have negative ids, which must stay the same for a name.
+fn special_id(name: &str) -> i64 {
+    -100 - name.bytes().fold(7i64, |h, b| (h * 31 + i64::from(b)) % 1_000_000)
+}
+
+/// GNOME has no special workspaces. The extension reports windows that are set aside, and
+/// this gives them a workspace of their own.
+fn add_special(state: &mut Value) {
+    let shown = state["special"].clone();
+    let mut found: BTreeMap<String, Value> = BTreeMap::new();
+    for w in state["windows"].as_array_mut().into_iter().flatten() {
+        if let Some(name) = w["special"].as_str().map(String::from) {
+            let id = special_id(&name);
+            w["ws"] = json!(id);
+            w["wsName"] = json!(format!("{SPECIAL}{name}"));
+            found.entry(name).or_insert_with(|| json!({"id": id, "monitorID": w["monitor"]}));
+        }
+    }
+    for m in state["monitors"].as_array_mut().into_iter().flatten() {
+        if let Some(name) = shown["name"].as_str().filter(|n| shown["monitor"] == m["id"] && found.contains_key(*n)) {
+            m["special"] = json!({"id": special_id(name), "name": format!("{SPECIAL}{name}")});
+        }
+    }
+    for (name, mut ws) in found {
+        let monitor = state["monitors"].as_array().into_iter().flatten().find(|m| m["id"] == ws["monitorID"]);
+        ws["monitor"] = monitor.map(|m| m["name"].clone()).unwrap_or_default();
+        ws["name"] = json!(format!("{SPECIAL}{name}"));
+        if let Some(list) = state["workspaces"].as_array_mut() {
+            list.push(ws);
+        }
+    }
+}
+
+fn ws_name(ws: &Value, id: &str) -> String {
+    ws["name"].as_str().unwrap_or(id).to_string()
+}
+
+fn window_ws(w: &Value) -> String {
+    w["wsName"].as_str().map(String::from).unwrap_or_else(|| w["ws"].to_string())
+}
+
 /// Lists the events that lead from one state to the next.
 fn diff(old: &Value, new: &Value) -> Vec<String> {
     let mut ev = Vec::new();
@@ -57,19 +100,20 @@ fn diff(old: &Value, new: &Value) -> Vec<String> {
         }
     }
     for id in nws.keys().filter(|id| !ows.contains_key(*id)) {
-        ev.push(format!("createworkspacev2>>{id},{id}"));
-        ev.push(format!("createworkspace>>{id}"));
+        let name = ws_name(nws[id], id);
+        ev.push(format!("createworkspacev2>>{id},{name}"));
+        ev.push(format!("createworkspace>>{name}"));
     }
     for (id, w) in &nwin {
         match owin.get(id) {
             None => {
-                ev.push(format!("openwindow>>{id},{},{},{}", w["ws"], clean(&w["class"]).replace(',', " "), clean(&w["title"])));
+                ev.push(format!("openwindow>>{id},{},{},{}", window_ws(w), clean(&w["class"]).replace(',', " "), clean(&w["title"])));
             }
             Some(o) => {
                 // Workspaces span all monitors on GNOME, so a window can change monitor alone
                 if o["ws"] != w["ws"] || o["monitor"] != w["monitor"] {
-                    ev.push(format!("movewindowv2>>{id},{0},{0}", w["ws"]));
-                    ev.push(format!("movewindow>>{id},{}", w["ws"]));
+                    ev.push(format!("movewindowv2>>{id},{},{}", w["ws"], window_ws(w)));
+                    ev.push(format!("movewindow>>{id},{}", window_ws(w)));
                 }
                 if o["title"] != w["title"] {
                     ev.push(format!("windowtitlev2>>{id},{}", clean(&w["title"])));
@@ -99,9 +143,16 @@ fn diff(old: &Value, new: &Value) -> Vec<String> {
         ev.push(format!("workspacev2>>{0},{0}", nf["ws"]));
         ev.push(format!("workspace>>{}", nf["ws"]));
     }
+    for (name, m) in &nmon {
+        let shown = clean(&m["special"]["name"]);
+        if omon.get(name).map(|o| clean(&o["special"]["name"])).unwrap_or_default() != shown {
+            ev.push(format!("activespecial>>{shown},{name}"));
+        }
+    }
     for id in ows.keys().filter(|id| !nws.contains_key(*id)) {
-        ev.push(format!("destroyworkspacev2>>{id},{id}"));
-        ev.push(format!("destroyworkspace>>{id}"));
+        let name = ws_name(ows[id], id);
+        ev.push(format!("destroyworkspacev2>>{id},{name}"));
+        ev.push(format!("destroyworkspace>>{name}"));
     }
     let full = |m: &BTreeMap<String, &Value>| -> Vec<String> {
         m.iter().filter(|(_, w)| w["fullscreen"] == true).map(|(k, _)| k.clone()).collect()
@@ -147,6 +198,22 @@ fn lua_arg(s: &str, key: &str) -> Option<String> {
 
 const MAX_ASKED: u64 = 16;
 
+/// `capture MONITOR` asks for a picture of a screen.
+fn capture_monitor(req: &str) -> Option<&str> {
+    req.trim().strip_prefix("capture ").map(str::trim).filter(|m| !m.is_empty())
+}
+
+/// The few `eval` requests with a counterpart in GNOME.
+fn eval(code: &str) -> Option<Value> {
+    // Game mode turns the animations off, and a reload brings them back
+    if let Some((_, rest)) = code.split_once("animations = {") {
+        return Some(json!({"t": "animations", "on": !matches!(lua_arg(rest, "enabled")?.as_str(), "0" | "false")}));
+    }
+    // `caelestia toggle NAME`
+    let (_, rest) = code.split_once("\"utils.functions\").toggle(\"")?;
+    Some(json!({"t": "special", "do": "toggle", "name": rest.split('"').next()?}))
+}
+
 /// `preview 0xID` asks for a picture of one window.
 fn preview_window(req: &str) -> Option<String> {
     let id = req.trim().strip_prefix("preview 0x")?;
@@ -159,7 +226,17 @@ fn dispatch(req: &str) -> Option<Value> {
     let name = call.split('(').next()?;
     let window = || lua_arg(call, "window").map(|w| w.trim_start_matches("address:").trim_start_matches("0x").to_string());
     Some(match name {
-        "focus" => json!({"t": "workspace", "to": lua_arg(call, "workspace")?}),
+        "focus" => {
+            let to = lua_arg(call, "workspace")?;
+            match to.strip_prefix(SPECIAL) {
+                Some(name) => json!({"t": "special", "do": "show", "name": name}),
+                None => json!({"t": "workspace", "to": to}),
+            }
+        }
+        "workspace.toggle_special" => {
+            let name = call.split('"').nth(1).filter(|n| !n.is_empty()).unwrap_or("special");
+            json!({"t": "special", "do": "toggle", "name": name.trim_start_matches(SPECIAL)})
+        }
         "window.move" => json!({"t": "window", "do": "move", "id": window()?, "to": lua_arg(call, "workspace")?,
                                 "follow": lua_arg(call, "follow").as_deref() == Some("true")}),
         "window.float" => json!({"t": "window", "do": "float", "id": window()?}),
@@ -217,9 +294,11 @@ impl Hypr {
     }
 
     pub fn update(&mut self, new: &Value) {
-        let events = diff(&self.state, new);
+        let mut new = new.clone();
+        add_special(&mut new);
+        let events = diff(&self.state, &new);
         let kb = self.state["kb"] != new["kb"];
-        self.state = new.clone();
+        self.state = new;
         if !self.listeners.is_empty() && events.iter().any(|e| e.starts_with("focusedmon>>")) {
             self.focus_unseen.set(true);
         }
@@ -253,6 +332,10 @@ impl Hypr {
                 if let Ok(n) = s.read(&mut buf) {
                     if let Some(id) = preview_window(&String::from_utf8_lossy(&buf[..n])) {
                         self.ask(s, json!({"t": "preview", "id": id}));
+                        continue;
+                    }
+                    if let Some(monitor) = capture_monitor(&String::from_utf8_lossy(&buf[..n])) {
+                        self.ask(s, json!({"t": "capture", "monitor": monitor}));
                         continue;
                     }
                     let reply = self.reply(&String::from_utf8_lossy(&buf[..n]));
@@ -309,6 +392,14 @@ impl Hypr {
                 _ => "usage: setbrightness MONITOR 0..1".into(),
             };
         }
+        if let Some(msg) = cmd.strip_prefix("eval ").and_then(eval) {
+            to_extension(&msg);
+            return "ok".into();
+        }
+        if cmd == "reload" {
+            to_extension(&json!({"t": "animations", "on": true}));
+            return "ok".into();
+        }
         if cmd == "screenshot" {
             to_extension(&json!({"t": "screenshot"}));
             return "ok".into();
@@ -352,10 +443,14 @@ impl Hypr {
                 let scale = m["scale"].as_f64().unwrap_or(1.0);
                 let px = |k: &str| (m[k].as_f64().unwrap_or(0.0) * scale).round() as i64;
                 let ws = m["ws"].to_string();
+                let special = match m["special"]["id"].as_i64() {
+                    Some(id) => json!({"id": id, "name": m["special"]["name"], "address": id.to_string()}),
+                    None => json!({"id": 0, "name": "", "address": ""}),
+                };
                 json!({"id": m["id"], "name": m["name"], "description": m["name"], "make": "", "model": "",
                     "width": px("w"), "height": px("h"), "refreshRate": 60.0, "x": m["x"], "y": m["y"],
                     "activeWorkspace": {"id": m["ws"], "name": ws, "address": ws},
-                    "specialWorkspace": {"id": 0, "name": "", "address": ""},
+                    "specialWorkspace": special,
                     "reserved": [0, 0, 0, 0], "scale": scale, "transform": 0, "focused": m["focused"],
                     "dpmsStatus": true, "vrr": false, "disabled": false})
             })
@@ -367,7 +462,8 @@ impl Hypr {
             .map(|w| {
                 let id = w["id"].to_string();
                 let windows: Vec<&Value> = self.list("windows").filter(|x| x["ws"] == w["id"]).collect();
-                json!({"id": w["id"], "name": id, "address": id, "type": "normal",
+                json!({"id": w["id"], "name": ws_name(w, &id), "address": id,
+                    "type": if w["name"].is_string() { "special" } else { "normal" },
                     "monitor": w["monitor"], "monitorID": w["monitorID"], "windows": windows.len(),
                     "hasfullscreen": windows.iter().any(|x| x["fullscreen"] == true),
                     "lastwindow": "0x0", "lastwindowtitle": "", "ispersistent": false})
@@ -378,11 +474,11 @@ impl Hypr {
     fn clients(&self) -> Value {
         self.list("windows")
             .map(|w| {
-                let ws = w["ws"].to_string();
+                let (ws, ws_name) = (w["ws"].to_string(), window_ws(w));
                 let full = if w["fullscreen"] == true { 2 } else { 0 };
                 json!({"address": format!("0x{}", clean(&w["id"])), "mapped": true, "hidden": false,
                     "at": [w["x"], w["y"]], "size": [w["w"], w["h"]],
-                    "workspace": {"id": w["ws"], "name": ws, "address": ws},
+                    "workspace": {"id": w["ws"], "name": ws_name, "address": ws},
                     "floating": w["floating"], "pseudo": false, "monitor": w["monitor"], "class": w["class"],
                     "title": w["title"], "initialClass": w["class"], "initialTitle": w["title"], "pid": w["pid"],
                     "xwayland": w["xwayland"], "pinned": w["pinned"], "fullscreen": full, "fullscreenClient": full,
@@ -477,5 +573,47 @@ mod tests {
             Some(json!({"t": "window", "do": "move", "id": "1f", "to": "3", "follow": true}))
         );
         assert_eq!(dispatch("exec rm"), None);
+        assert_eq!(
+            dispatch(r#"hl.dsp.workspace.toggle_special("music")"#),
+            Some(json!({"t": "special", "do": "toggle", "name": "music"}))
+        );
+        assert_eq!(
+            dispatch(r#"hl.dsp.focus({ workspace = "special:music" })"#),
+            Some(json!({"t": "special", "do": "show", "name": "music"}))
+        );
+    }
+
+    #[test]
+    fn game_mode_and_toggle() {
+        assert_eq!(eval("hl.config({ animations = { enabled = 0 } })"), Some(json!({"t": "animations", "on": false})));
+        assert_eq!(eval("hl.config({ decoration = { rounding = 0 } })"), None);
+        assert_eq!(
+            eval(r#"require("utils.functions").toggle("music")()"#),
+            Some(json!({"t": "special", "do": "toggle", "name": "music"}))
+        );
+    }
+
+    #[test]
+    fn special_workspace() {
+        let win = |name: Value| json!([{"id": "1f", "ws": 1, "monitor": 0, "special": name}]);
+        let (a, mut b) = (state(1, win(Value::Null), ""), state(1, win(json!("special")), ""));
+        b["special"] = json!({"name": "special", "monitor": 0});
+        add_special(&mut b);
+        let id = special_id("special");
+        assert!(id < 0);
+        assert_eq!(b["workspaces"][2]["name"], "special:special");
+        assert_eq!(b["monitors"][0]["special"]["id"], id);
+        let n = "special:special";
+        assert_eq!(
+            diff(&a, &b),
+            [
+                format!("createworkspacev2>>{id},{n}"),
+                format!("createworkspace>>{n}"),
+                format!("movewindowv2>>1f,{id},{n}"),
+                format!("movewindow>>1f,{n}"),
+                format!("activespecial>>{n},eDP-1"),
+            ]
+        );
+        assert!(diff(&b, &a).contains(&"activespecial>>,eDP-1".to_string()));
     }
 }

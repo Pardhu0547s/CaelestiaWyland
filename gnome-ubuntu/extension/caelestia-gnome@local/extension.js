@@ -26,6 +26,10 @@ const SHORTCUTS = {
     '<Super>k': 'showall',
     '<Super>i': 'nexus',
     '<Super>x': 'session',
+    // These three are handled below
+    '<Super>z': 'special',
+    '<Super><Shift>z': 'set-aside',
+    '<Super><Shift>s': 'screenshot',
 };
 
 // Caelestia's launcher replaces GNOME's app grid
@@ -56,6 +60,11 @@ const CLIPBOARD_TYPES = ['text/plain;charset=utf-8', 'UTF8_STRING', 'text/plain'
 // Password managers mark what they copy with this type
 const CLIPBOARD_SECRET = 'x-kde-passwordManagerHint';
 
+// Windows on a special workspace -> {name, above}. GNOME has no such workspaces, so these
+// windows are minimized until theirs is shown. Kept while the extension is off, as GNOME
+// turns it off and on for its own reasons.
+const setAside = new Map();
+
 export default class CaelestiaExtension extends Extension {
     enable() {
         if (this._suspended) {
@@ -70,6 +79,7 @@ export default class CaelestiaExtension extends Extension {
         this._struts = [];
         this._grab = [];
         this._lastFocus = null;
+        this._special = null; // The special workspace on screen: {name, monitor}
         this._timers = new Set();
         this._winSignals = new Map();
         this._injections = new InjectionManager();
@@ -77,7 +87,10 @@ export default class CaelestiaExtension extends Extension {
         const changed = () => this._queueState();
         const wm = global.workspace_manager;
         wm.connectObject(
-            'active-workspace-changed', changed,
+            'active-workspace-changed', () => {
+                this._hideSpecial();
+                changed();
+            },
             'notify::n-workspaces', changed,
             'workspaces-reordered', changed, this);
         global.display.connectObject(
@@ -150,6 +163,7 @@ export default class CaelestiaExtension extends Extension {
             GLib.source_remove(this._suspended);
         this._suspended = 0;
         this._enabled = false;
+        this._hideSpecial();
         this._unfollowWallpaper();
         this._lock.destroy();
         this._lock = null;
@@ -306,6 +320,21 @@ export default class CaelestiaExtension extends Extension {
         case 'preview':
             this._preview(m.id).catch(() => '').then(text => this._send({t: 'answer', ask: m.ask, text}));
             break;
+        case 'capture':
+            this._capture(m.monitor).catch(e => {
+                console.warn(`Caelestia: could not capture the screen: ${e.message}`);
+                return '';
+            }).then(text => this._send({t: 'answer', ask: m.ask, text}));
+            break;
+        case 'special':
+            if (m.do === 'show')
+                this._showSpecial(m.name);
+            else
+                this._toggleSpecial(m.name);
+            break;
+        case 'animations':
+            this._setAnimations(m.on);
+            break;
         case 'screenshot':
             // Leaves time for the launcher to close
             this._after(400, () => Screenshot.showScreenshotUI());
@@ -342,7 +371,13 @@ export default class CaelestiaExtension extends Extension {
         }
         this._accelId = global.display.connect('accelerator-activated', (_d, action) => {
             const name = this._accels.get(action);
-            if (name)
+            if (name === 'special')
+                this._toggleSpecial('special');
+            else if (name === 'set-aside')
+                this._toggleAside(global.display.focus_window);
+            else if (name === 'screenshot')
+                this._run('screenshot', 'region', '--clipboard');
+            else if (name)
                 this._press(name);
         });
 
@@ -414,6 +449,7 @@ export default class CaelestiaExtension extends Extension {
 
     _deactivate() {
         this._setGrab([]);
+        this._setAnimations(true);
         if (!this._active)
             return;
         this._active = false;
@@ -583,6 +619,7 @@ export default class CaelestiaExtension extends Extension {
             win.connect('unmanaged', () => {
                 this._winSignals.get(win)?.forEach(id => win.disconnect(id));
                 this._winSignals.delete(win);
+                setAside.delete(win);
                 if (this._lastFocus === win)
                     this._lastFocus = null;
                 this._queueState();
@@ -591,6 +628,7 @@ export default class CaelestiaExtension extends Extension {
         for (const s of ['workspace-changed', 'position-changed', 'size-changed', 'notify::wm-class',
             'notify::fullscreen', 'notify::above', 'notify::minimized'])
             ids.push(win.connect(s, changed));
+        ids.push(win.connect('notify::minimized', () => this._onMinimized(win)));
         this._winSignals.set(win, ids);
         this._adopt(win);
         this._queueState();
@@ -693,6 +731,160 @@ export default class CaelestiaExtension extends Extension {
         }
     }
 
+    // ---- Special workspaces ----
+
+    _windowsAside(name) {
+        return [...setAside.keys()].filter(w => setAside.get(w).name === name);
+    }
+
+    // Moves a window to a special workspace, or takes it back
+    _toggleAside(win, name = 'special') {
+        if (!win || !this._reported(win) || Main.sessionMode.isLocked)
+            return;
+        if (setAside.has(win))
+            this._takeBack(win);
+        else
+            this._setAside(win, name);
+    }
+
+    _setAside(win, name) {
+        const {above} = setAside.get(win) ?? {above: win.is_above()};
+        setAside.set(win, {name, above});
+        if (this._special?.name === name)
+            this._raise(win);
+        else
+            this._lower(win);
+        this._queueState();
+    }
+
+    _takeBack(win) {
+        const {above} = setAside.get(win);
+        setAside.delete(win);
+        if (!above)
+            win.unmake_above();
+        win.change_workspace(global.workspace_manager.get_active_workspace());
+        win.unminimize();
+        if (this._special && this._windowsAside(this._special.name).length === 0)
+            this._special = null;
+        this._queueState();
+    }
+
+    _raise(win) {
+        win.change_workspace(global.workspace_manager.get_active_workspace());
+        if (win.get_monitor() !== this._special.monitor)
+            win.move_to_monitor(this._special.monitor);
+        win.unminimize();
+        win.make_above();
+    }
+
+    _lower(win) {
+        if (!setAside.get(win).above)
+            win.unmake_above();
+        win.minimize();
+    }
+
+    _toggleSpecial(name) {
+        if (this._special?.name === name)
+            this._hideSpecial();
+        else
+            this._showSpecial(name);
+    }
+
+    _showSpecial(name) {
+        if (Main.sessionMode.isLocked || this._special?.name === name)
+            return;
+        const windows = this._windowsAside(name);
+        if (windows.length === 0) {
+            Main.osdWindowManager.showAll(Gio.ThemedIcon.new('window-minimize-symbolic'),
+                'No windows are set aside. Super+Shift+Z sets one aside.');
+            return;
+        }
+        this._hideSpecial();
+        Main.overview.hide();
+        this._special = {name, monitor: global.display.get_current_monitor()};
+        windows.forEach(w => this._raise(w));
+        windows.at(-1).activate(global.display.get_current_time_roundtrip());
+        this._queueState();
+    }
+
+    _hideSpecial() {
+        if (!this._special)
+            return;
+        const windows = this._windowsAside(this._special.name);
+        this._special = null; // First, as minimizing the last one would do the same
+        windows.forEach(w => this._lower(w));
+        this._queueState();
+    }
+
+    // Windows can also be minimized and brought back in GNOME's own ways
+    _onMinimized(win) {
+        const aside = setAside.get(win);
+        if (!aside)
+            return;
+        const shown = this._special?.name === aside.name;
+        if (!win.minimized && !shown)
+            this._after(0, () => setAside.has(win) && !win.minimized && this._showSpecial(aside.name));
+        else if (win.minimized && shown && this._windowsAside(aside.name).every(w => w.minimized))
+            this._special = null;
+    }
+
+    // ---- Game mode ----
+
+    _setAnimations(on) {
+        if (on === !this._still)
+            return;
+        this._still = !on;
+        const settings = St.Settings.get();
+        if (on)
+            settings.uninhibit_animations();
+        else
+            settings.inhibit_animations();
+    }
+
+    // ---- Screenshots ----
+
+    _run(...args) {
+        try {
+            Gio.Subprocess.new([`${GLib.get_home_dir()}/.local/bin/caelestia`, ...args], Gio.SubprocessFlags.NONE);
+        } catch (e) {
+            console.warn(`Caelestia: could not run caelestia ${args[0]}: ${e.message}`);
+        }
+    }
+
+    // Saves a picture of one monitor, which Caelestia deletes after loading it
+    async _capture(connector) {
+        const monitor = Main.layoutManager.monitors[this._connectors().indexOf(connector)];
+        if (!monitor || Main.sessionMode.isLocked)
+            return '';
+        const [content, scale] = await new Promise((resolve, reject) => {
+            const shooter = new Shell.Screenshot();
+            shooter.screenshot_stage_to_content((_s, res) => {
+                try {
+                    resolve(shooter.screenshot_stage_to_content_finish(res));
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        });
+        const dir = `${GLib.get_user_runtime_dir()}/caelestia-gnome`;
+        GLib.mkdir_with_parents(dir, 0o700);
+        const path = `${dir}/capture-${GLib.uuid_string_random()}.png`;
+        const stream = Gio.File.new_for_path(path).create(Gio.FileCreateFlags.PRIVATE, null);
+        const [x, y, w, h] = [monitor.x, monitor.y, monitor.width, monitor.height].map(n => Math.round(n * scale));
+        await new Promise((resolve, reject) => {
+            Shell.Screenshot.composite_to_stream(content.get_texture(), x, y, w, h, scale, null, 0, 0, 1, stream,
+                (_o, res) => {
+                    try {
+                        resolve(Shell.Screenshot.composite_to_stream_finish(res));
+                    } catch (e) {
+                        reject(e);
+                    }
+                });
+        });
+        stream.close(null);
+        return path;
+    }
+
     // ---- State for Caelestia ----
 
     _connectors() {
@@ -787,12 +979,13 @@ export default class CaelestiaExtension extends Extension {
                     class: w.get_wm_class() ?? '', title: w.get_title() ?? '',
                     x: r.x, y: r.y, w: r.width, h: r.height, pid: w.get_pid(), monitor: w.get_monitor(),
                     fullscreen: w.is_fullscreen() && !w.minimized,
-                    floating: !w.is_maximized(), pinned: w.is_above(),
+                    floating: !w.is_maximized(), pinned: setAside.get(w)?.above ?? w.is_above(),
+                    special: setAside.get(w)?.name ?? null,
                     xwayland: w.get_client_type() === Meta.WindowClientType.X11,
                     order: recent.indexOf(w),
                 };
             });
-        const focus = this._lastFocus && this._reported(this._lastFocus)
+        const focus = this._lastFocus && this._reported(this._lastFocus) && !this._lastFocus.minimized
             ? this._lastFocus.get_id().toString(16) : '';
         const [x, y] = global.get_pointer();
         const brightness = {};
@@ -801,7 +994,7 @@ export default class CaelestiaExtension extends Extension {
             if (scale)
                 brightness[name] = Math.round(scale.value * 1000) / 1000;
         }
-        this._send({t: 'state', brightness, monitors, workspaces, windows, active: focus, kb: this._keyboard(), cursor: {x, y}});
+        this._send({t: 'state', brightness, monitors, workspaces, windows, special: this._special, active: focus, kb: this._keyboard(), cursor: {x, y}});
     }
 
     // ---- Clipboard history ----
@@ -1088,6 +1281,12 @@ export default class CaelestiaExtension extends Extension {
         const time = global.get_current_time();
         switch (m.do) {
         case 'move': {
+            if (m.to.startsWith('special:')) {
+                this._setAside(win, m.to.slice('special:'.length) || 'special');
+                return;
+            }
+            if (setAside.has(win))
+                this._takeBack(win);
             const ws = this._workspaceFor(m.to);
             if (!ws)
                 return;

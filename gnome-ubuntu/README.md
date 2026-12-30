@@ -10,7 +10,8 @@ Caelestia expects Hyprland and Wayland protocols that GNOME does not have. Three
 - **`caelestia-gnome-bridge/`** (Rust) sits between Quickshell and GNOME. It turns layer surfaces into
   ordinary windows and answers Hyprland's IPC from GNOME's state.
 - **`extension/`** (GNOME Shell extension) starts the bridge, places Caelestia's windows, and handles
-  shortcuts, workspaces, brightness, window previews and the clipboard history.
+  shortcuts, workspaces, brightness, screenshots, window previews and the clipboard history.
+- **`recorder/`** stands in for gpu-screen-recorder, which would ask for permission each time on GNOME.
 - **`shell-patches/`** are changes to the shell for GNOME. They are applied to the installed copy, so the
   shell in this repository still works on Hyprland.
 
@@ -29,9 +30,12 @@ One laptop: Ubuntu 26.10, GNOME Shell 51, Intel graphics. The extension only dec
 | Super+K | All panels |
 | Super+I | Settings |
 | Super+X | Session menu |
+| Super+Shift+S | Screenshot of a region or window, copied to the clipboard |
+| Super+Shift+Z | Sets the current window aside, or takes it back |
+| Super+Z | Shows or hides the windows set aside |
 
-In the launcher, `>clip ` opens the clipboard history, `>emoji ` finds emoji and `>screenshot` opens GNOME's
-screenshot tool. To change the shortcuts, edit `SHORTCUTS` at the top of `extension.js`.
+Print still opens GNOME's own screenshot tool. In the launcher, `>clip ` opens the clipboard history, `>emoji `
+finds emoji and `>screenshot` captures a region to draw on. To change the shortcuts, edit `SHORTCUTS` at the top of `extension.js`.
 
 ## Install
 
@@ -74,8 +78,8 @@ Build these in this order, each at the given commit:
 | [caelestia cli](https://github.com/caelestia-dots/cli) | `1d306637` | |
 | this repository | | `-DENABLE_MODULES=plugin -DCMAKE_CXX_FLAGS="-isystem $HOME/.local/include"` |
 
-Before building, apply `quickshell-local.patch` to Quickshell and `cli-gnome.patch` to the CLI with
-`git apply`. Then, in each project:
+Before building, apply `quickshell-local.patch` to Quickshell, `lib-gnome.patch` to the lib and
+`cli-gnome.patch` to the CLI with `git apply`. Then, in each project:
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
@@ -113,6 +117,17 @@ set `"lock": {"enabled": false}` in `~/.config/caelestia/shell.json`.
 A wallpaper chosen in GNOME is used in Caelestia, and the other way round. To turn that off, set
 `SYNC_WALLPAPER` to `false` at the top of `extension.js`. `HIDE_APP_GRID` there brings GNOME's app grid back.
 
+## Recording, special workspace and game mode
+
+The recorder is in the utilities panel (Super+U), and `caelestia record` does the same. It records the screen or a
+region, with or without the computer's sound, to `~/Videos/Recordings`. It needs GStreamer's `x264enc` or
+`openh264enc` (`gstreamer1.0-plugins-ugly` or `-bad`) and, for sound, an AAC encoder (`gstreamer1.0-libav`).
+
+GNOME has no special workspaces, so windows set aside are minimized until you show them. `caelestia toggle NAME`
+shows other ones by name. Changing workspace hides them again.
+
+Game mode turns off GNOME's animations. The rest of what it does on Hyprland does not exist here.
+
 ## Login screen (optional)
 
 ```sh
@@ -133,6 +148,8 @@ password (they need the `dbus-daemon` package):
 ./gnome-ubuntu/tests/test-desktop
 ./gnome-ubuntu/tests/test-features
 ./gnome-ubuntu/tests/test-login
+./gnome-ubuntu/tests/test-special
+./gnome-ubuntu/tests/test-capture
 ```
 
 ## Turning it off
@@ -148,5 +165,5 @@ GNOME's own top bar comes back straight away.
 - The clipboard history keeps the last 200 items on disk, unencrypted. Copies that password managers mark as
   secret are skipped. `>clear` in the launcher deletes everything.
 - Idle timers are left to GNOME (`config/shell.json`).
-- Caelestia's own screenshot tool and its screen recorder do not work here. Use GNOME's.
+- Any program you run can ask the bridge for a picture of the screen, as on Hyprland. GNOME normally asks first.
 - After changing settings pages, run `make-search-index.py` in a patched shell to refresh the settings search.
