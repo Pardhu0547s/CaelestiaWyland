@@ -32,7 +32,27 @@ if [[ ${2-} != inner ]]; then
     helper=$dir/data/gnome-shell/extensions/test-helper@localhost
     mkdir -p "$helper"
     echo '{"uuid":"test-helper@localhost","name":"t","description":"t","shell-version":["49","50","51"],"session-modes":["user","unlock-dialog","gdm"]}' > "$helper/metadata.json"
-    echo 'export default class { enable() { global.context.unsafe_mode = true; } disable() {} }' > "$helper/extension.js"
+    # Its button is there before the shell starts, like those of real extensions at login.
+    cat > "$helper/extension.js" <<'JS'
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+export default class {
+    enable() {
+        global.context.unsafe_mode = true;
+        if (Main.sessionMode.currentMode !== 'user' || Main.panel.statusArea['early@test'])
+            return;
+        const button = new PanelMenu.Button(0.5, 'Early', false);
+        button.add_child(new St.Label({text: 'Early'}));
+        button.menu.addMenuItem(new PopupMenu.PopupMenuItem('Early'));
+        Main.panel.addToStatusArea('early@test', button, 0, 'right');
+    }
+
+    disable() {}
+}
+JS
     exec env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u GNOME_SETUP_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
         HOME="$dir/home" XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" \
         XDG_CACHE_HOME="$dir/cache" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$dir/run" \

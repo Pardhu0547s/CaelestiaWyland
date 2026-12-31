@@ -12,6 +12,7 @@ Singleton {
     property var items: []
     // One object for each button that stays the same while its icon or text changes
     property var entries: []
+    property bool notified
 
     function get(role: string): var {
         return items.find(i => i.id === role) ?? null;
@@ -41,8 +42,10 @@ Singleton {
 
     Connections {
         function onRawEvent(event: HyprlandEvent): void {
-            if (event.name === "panelitems")
+            if (event.name === "panelitems") {
+                root.notified = true;
                 root.load(event.data);
+            }
         }
 
         target: Hyprland
@@ -52,7 +55,11 @@ Singleton {
         running: true
         command: ["hyprctl", "-j", "panelitems"]
         stdout: StdioCollector {
-            onStreamFinished: root.load(text)
+            onStreamFinished: {
+                // The event may have overtaken this older answer
+                if (!root.notified)
+                    root.load(text);
+            }
         }
     }
 }

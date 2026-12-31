@@ -126,6 +126,11 @@ try:
     check("clicking it stops the recording", lambda: js("Main.screenshotUI.screencast_in_progress"), False)
     check("the stop button goes away", lambda: js(BUTTON + ".mapped"), False)
 
+    EARLY = "Main.panel.statusArea['early@test']"
+    move(W // 2, H // 2); time.sleep(0.5); click(30, H - 168)
+    check("a button from before the shell started is in the bar", lambda: js(EARLY + ".menu.isOpen"))
+    key(ESC); time.sleep(0.5); js(EARLY + ".destroy();1"); time.sleep(0.5)
+
     # Buttons like those of other extensions: one with an icon, one with only text.
     js("Promise.all(['panelMenu','popupMenu'].map(m=>import(`resource:///org/gnome/shell/ui/${m}.js`))).then(([P,M])=>{"
        "const St=imports.gi.St; const add=(role,name,child)=>{const b=new P.Button(0.5,name,false); b.add_child(child);"

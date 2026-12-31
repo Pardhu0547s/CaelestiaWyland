@@ -285,9 +285,13 @@ impl Desktop {
         }
         // Not one of Hyprland's. JSON escapes newlines.
         if self.panel != old.panel {
-            ev.push(format!("panelitems>>{}", json!(self.panel)));
+            ev.push(self.panel_event());
         }
         ev
+    }
+
+    pub fn panel_event(&self) -> String {
+        format!("panelitems>>{}", json!(self.panel))
     }
 
     /// Answers one request, which may be a batch.
