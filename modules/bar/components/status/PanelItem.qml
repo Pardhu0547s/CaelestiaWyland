@@ -36,6 +36,7 @@ Item {
 
         anchors.centerIn: parent
         visible: root.source
+        opacity: root.info?.opacity ?? 1
         implicitSize: Math.round(Tokens.font.icon.medium.pointSize * 1.1)
         source: root.source
         colour: root.colour

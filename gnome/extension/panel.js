@@ -38,7 +38,7 @@ export class PanelItems {
         for (const box of [Main.panel._leftBox, Main.panel._centerBox, Main.panel._rightBox])
             this._watch(box);
         for (const [id, button] of this._buttons()) {
-            const found = {icon: '', text: ''};
+            const found = {icon: '', text: '', opacity: 1};
             this._watch(button.container);
             this._describe(button, found);
             if (button.visible && button.container.visible && (found.icon || found.text))
@@ -136,8 +136,9 @@ export class PanelItems {
         if (!actor.visible)
             return;
         if (actor instanceof St.Icon) {
-            this._watch(actor, 'notify::gicon', 'notify::icon-name');
-            found.icon ||= this._iconSource(actor);
+            this._watch(actor, 'notify::gicon', 'notify::icon-name', 'notify::opacity');
+            if (!found.icon && (found.icon = this._iconSource(actor)))
+                found.opacity = Math.round(actor.opacity / 2.55) / 100;
         } else if (actor instanceof St.Label) {
             this._watch(actor, 'notify::text');
             found.text ||= actor.text.trim();

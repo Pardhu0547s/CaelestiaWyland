@@ -71,6 +71,8 @@ pub struct PanelItem {
     /// Path or name.
     pub icon: String,
     pub text: String,
+    /// Of the icon, from 0 to 1. Extensions use it to show that something is off.
+    pub opacity: f64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

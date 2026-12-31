@@ -165,6 +165,10 @@ try:
     check("in the new colours after a change", lambda: background("text"), "123456")
     key(ESC)
     check("Escape closes it", menus, [False, False])
+    opacity = lambda: [i["opacity"] for i in json.loads(hypr("-j", "panelitems")) if i["id"] == "icon@test"]
+    check("an icon is opaque", opacity, [1.0])
+    js("T.icon.get_first_child().opacity=110;1")
+    check("unless its extension makes it faint", opacity, [0.43])
     js("T.icon.container.visible=false;1")
     check("a hidden button leaves the bar", items, [("text@test", "Second one", "")])
     js("T.icon.container.visible=true;T.text.destroy();1")
