@@ -2,7 +2,7 @@
 
 use {
     crate::layout::Rect,
-    serde::Deserialize,
+    serde::{Deserialize, Serialize},
     serde_json::{Value, json},
     std::collections::HashMap,
 };
@@ -62,6 +62,17 @@ pub struct Keyboard {
     pub num: bool,
 }
 
+/// A button that another extension added to GNOME's panel.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct PanelItem {
+    pub id: String,
+    pub title: String,
+    /// Path or name.
+    pub icon: String,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Desktop {
@@ -71,6 +82,7 @@ pub struct Desktop {
     pub windows: Vec<Window>,
     pub keyboard: Keyboard,
     pub cursor: (i32, i32),
+    pub panel: Vec<PanelItem>,
 }
 
 /// What a request on the command socket asks for.
@@ -271,6 +283,10 @@ impl Desktop {
         if self.keyboard != old.keyboard {
             ev.push(format!("activelayout>>gnome-keyboard,{}", self.keyboard.keymap));
         }
+        // Not one of Hyprland's. JSON escapes newlines.
+        if self.panel != old.panel {
+            ev.push(format!("panelitems>>{}", json!(self.panel)));
+        }
         ev
     }
 
@@ -303,6 +319,7 @@ impl Desktop {
             "workspaces" => self.workspaces_json().to_string(),
             "clients" => self.clients_json().to_string(),
             "devices" => self.devices_json().to_string(),
+            "panelitems" => json!(self.panel).to_string(),
             "descriptions" | "layers" | "binds" => "[]".into(),
             "activeworkspace" => ws_json(self.active).to_string(),
             "activewindow" => self
@@ -366,6 +383,7 @@ impl Desktop {
             "hl.dsp.window.kill" | "hl.dsp.window.close" => {
                 json!({ "t": "close", "id": window()? })
             }
+            "gnome.panel.open" => json!({ "t": "panelOpen", "id": args.get("")? }),
             "hl.dsp.global" => return Some(Action::Shortcut(args.get("")?.clone())),
             _ => return None,
         };
@@ -466,6 +484,10 @@ mod tests {
             run(r#"hl.dsp.global("caelestia:launcher")"#),
             vec![Action::Shortcut("caelestia:launcher".into())]
         );
+        assert_eq!(
+            run(r#"gnome.panel.open("a@b.c")"#),
+            ext(json!({"t":"panelOpen","id":"a@b.c"}))
+        );
         assert!(d.request("dispatch garbage(").0.starts_with("not supported"));
     }
 
@@ -479,6 +501,18 @@ mod tests {
         let clients: Value = serde_json::from_str(parts[2]).unwrap();
         assert_eq!(clients[0]["address"], "0xab");
         assert_eq!(clients[0]["workspace"]["address"], "2");
+    }
+
+    #[test]
+    fn panel_items_fit_on_one_line() {
+        let old = desk();
+        let mut new = desk();
+        new.panel.push(PanelItem { id: "a".into(), text: "1\n2".into(), ..Default::default() });
+        let events = new.events_since(&old);
+        let sent = events[0].strip_prefix("panelitems>>").unwrap();
+        assert!(events.len() == 1 && !sent.contains('\n'));
+        assert_eq!(new.request("j/panelitems").0, sent);
+        assert_eq!(old.request("j/panelitems").0, "[]");
     }
 
     #[test]

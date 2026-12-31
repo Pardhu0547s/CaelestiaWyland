@@ -62,12 +62,23 @@ StyledRect {
             model: ScriptModel {
                 id: model
 
-                values: root.Config.bar.statusIcons.values.filter(e => e.enabled)
+                values: [...PanelItems.entries, ...root.Config.bar.statusIcons.values.filter(e => e.enabled)]
             }
 
             DelegateChooser {
                 role: "id"
 
+                DelegateChoice {
+                    roleValue: "panelItem"
+                    delegate: EntryWrapper {
+                        id: panelEntry
+
+                        PanelItem {
+                            role: panelEntry.modelData.role
+                            colour: root.colour
+                        }
+                    }
+                }
                 DelegateChoice {
                     roleValue: "lockStatus"
                     delegate: EntryWrapper {

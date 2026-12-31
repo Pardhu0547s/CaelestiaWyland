@@ -47,7 +47,9 @@ ColumnLayout {
         if (id === "statusIcons" && Config.bar.popouts.statusIcons) {
             const items = (ch.item as StatusIcons).items;
             const icon = items.childAt(items.width / 2, mapToItem(items, 0, y).y);
-            if (icon) {
+            if (icon?.name === "panelitem") {
+                popouts.hasCurrent = false; // It has a menu of its own
+            } else if (icon) {
                 popouts.currentName = icon.name;
                 popouts.currentCenter = Qt.binding(() => icon.mapToItem(root, 0, icon.implicitHeight / 2).y);
                 popouts.hasCurrent = true;

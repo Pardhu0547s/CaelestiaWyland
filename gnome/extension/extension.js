@@ -17,6 +17,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
 import {LockScreen} from './lock.js';
+import {PanelItems} from './panel.js';
 
 const TITLE_PREFIX = 'caelestia-gnome-layer:';
 const NOTIFICATIONS_HELPER = 'org.gnome.Shell.Notifications';
@@ -202,6 +203,7 @@ export default class CaelestiaExtension extends Extension {
                 this._updateFocus();
             },
         });
+        this._panelItems = new PanelItems(() => this._queueState());
         this._followBackgrounds();
         this._followWallpaper();
         this._connectState();
@@ -220,6 +222,8 @@ export default class CaelestiaExtension extends Extension {
         this._server = null;
         this._lock.destroy();
         this._lock = null;
+        this._panelItems.destroy();
+        this._panelItems = null;
         this._wallpaperSettings.disconnectObject(this);
         this._interfaceSettings.disconnectObject(this);
         this._wallpaperSettings = this._interfaceSettings = null;
@@ -346,6 +350,7 @@ export default class CaelestiaExtension extends Extension {
             this._floatStopButtons();
         else
             this._restoreStopButtons();
+        this._queueState();
     }
 
     /** Moves GNOME's stop buttons out of the hidden panel, next to Caelestia's bar. */
@@ -468,6 +473,9 @@ export default class CaelestiaExtension extends Extension {
                 this._dropCapture(capture);
             break;
         }
+        case 'panelOpen':
+            this._panelItems.open(message.id);
+            break;
         case 'layout':
             this._inputSources.inputSources[message.index]?.activate(true);
             break;
@@ -1010,6 +1018,7 @@ export default class CaelestiaExtension extends Extension {
             active: global.workspace_manager.get_active_workspace_index(),
             windows: this._windowState(),
             keyboard: this._keyboardState(),
+            panel: this._panelHidden ? this._panelItems.list() : [],
         };
         const text = JSON.stringify(state);
         if (text === this._lastState)

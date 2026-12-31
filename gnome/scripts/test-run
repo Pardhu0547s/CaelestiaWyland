@@ -126,6 +126,35 @@ try:
     check("clicking it stops the recording", lambda: js("Main.screenshotUI.screencast_in_progress"), False)
     check("the stop button goes away", lambda: js(BUTTON + ".mapped"), False)
 
+    # Buttons like those of other extensions: one with an icon, one with only text.
+    js("Promise.all(['panelMenu','popupMenu'].map(m=>import(`resource:///org/gnome/shell/ui/${m}.js`))).then(([P,M])=>{"
+       "const St=imports.gi.St; const add=(role,name,child)=>{const b=new P.Button(0.5,name,false); b.add_child(child);"
+       "b.menu.addMenuItem(new M.PopupMenuItem(name)); Main.panel.addToStatusArea(role,b,0,'right'); return b;};"
+       "globalThis.T={icon:add('icon@test','Icon',new St.Icon({icon_name:'network-wireless-hotspot-symbolic'}))};"
+       "T.label=new St.Label({text:'First'}); T.text=add('text@test','Text',T.label);});1")
+    items = lambda: [(i["id"], i["text"], i["icon"].rpartition("/")[2]) for i in json.loads(hypr("-j", "panelitems"))]
+    ICON = ("icon@test", "", "network-wireless-hotspot-symbolic.svg")
+    check("the shell hears of other extensions' buttons", items, [("text@test", "First", ""), ICON])
+    js("T.label.text='Second one';1")
+    check("and of their changes", items, [("text@test", "Second one", ""), ICON])
+    time.sleep(1.5); subprocess.run([here / "test-shot", dir, dir / "panel-items.png"])
+    menus = lambda: js("JSON.stringify([T.icon.menu.isOpen,T.text.menu.isOpen])")
+    click(30, H - 163)
+    check("clicking the icon in the bar opens its menu", menus, [True, False])
+    time.sleep(0.5)
+    check("next to the bar", lambda: js("const [x,y]=T.icon.menu.box.get_transformed_position();"
+          f"JSON.stringify([x>=60&&x<90,y>{H // 2}&&y+T.icon.menu.box.height<={H}])"), [True, True])
+    click(W // 2, H // 2)
+    check("clicking elsewhere closes it", menus, [False, False])
+    time.sleep(0.5); click(30, H - 210)
+    check("the text opens the other menu", menus, [False, True])
+    key(ESC)
+    check("Escape closes it", menus, [False, False])
+    js("T.icon.container.visible=false;1")
+    check("a hidden button leaves the bar", items, [("text@test", "Second one", "")])
+    js("T.icon.container.visible=true;T.text.destroy();1")
+    check("so does a removed one", items, [ICON])
+
     owner = lambda: out("busctl", "--user", f"--address={(dir / 'bus').read_text().strip()}", "status",
                         "org.freedesktop.Notifications")
     check("Caelestia owns notifications", lambda: "Comm=qs" in owner() or "quickshell" in owner())
@@ -141,12 +170,15 @@ try:
     check("extension pauses while locked", lambda: js("Main.panel.visible"))
     js("Main.sessionMode.popMode('unlock-dialog');1")
     check("shell survives locking", lambda: js("Main.panel.visible"), False)
+    check("other extensions' buttons are back after unlocking", items, [ICON])
     check("layers are restored after unlocking", lambda: js(LAYERS), before)
     check("Caelestia keeps notifications after unlocking", lambda: "Comm=qs" in owner() or "quickshell" in owner())
 
     js("Main.extensionManager.disableExtension('caelestia-gnome@caelestia-dots.github.io');1")
     check("disabling the extension restores the panel", lambda: js("Main.panel.visible"))
     check("the stop buttons return to the panel", lambda: js(BUTTON + ".container.get_parent()===Main.panel._rightBox"))
+    check("a button's menu opens at the panel again", lambda: (js("T.icon.menu.open();1"), time.sleep(0.5),
+          js("T.icon.menu.box.get_transformed_position()[1]<100"))[2])
     check("the shell exits with it", lambda: not list((dir / "run/hypr").glob("caelestia-gnome-*")))
 finally:
     if app:
