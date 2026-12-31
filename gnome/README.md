@@ -60,7 +60,8 @@ settings (Super+Alt+N) change them.
 ## Other extensions
 
 Buttons that other extensions add to GNOME's top panel show up above the network icon in
-Caelestia's bar, with their icon or else their text. Clicking one opens the extension's own menu.
+Caelestia's bar, with their icon or else their text. Clicking one opens the extension's own menu
+in Caelestia's colours, except for parts that the extension colours itself.
 A button that has no menu of GNOME's kind is shown, but does nothing.
 
 ## Lock screen

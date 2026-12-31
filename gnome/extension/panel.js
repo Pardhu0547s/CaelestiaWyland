@@ -2,15 +2,22 @@
 // while the panel is hidden, and their menus open next to it.
 
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+const MENU_CLASS = 'caelestia-menu';
 const CHANGES = ['notify::visible', 'child-added', 'child-removed'];
 
 export class PanelItems {
-    constructor(changed) {
+    /** The path is that of the extension's own files. */
+    constructor(path, changed) {
+        this._path = path;
         this._changed = changed;
+        this._sheet = Gio.File.new_for_path(
+            GLib.build_filenamev([GLib.get_user_runtime_dir(), 'caelestia-gnome-menu.css']));
+        this._style = null;
         this._watched = new Set();
         this._iconTheme = new St.IconTheme();
         this._anchor = null;
@@ -21,6 +28,7 @@ export class PanelItems {
         this._closed?.();
         this._anchor?.destroy();
         this._anchor = null;
+        this._unloadStyle();
     }
 
     /** Describes the visible buttons, and reports the next change of any. */
@@ -56,17 +64,57 @@ export class PanelItems {
         this._closed?.();
         const side = pointer._userArrowSide;
         pointer.updateArrowSide(St.Side.LEFT);
+        if (this._loadStyle())
+            menu.actor.add_style_class_name(MENU_CLASS);
         const tracker = {};
         this._closed = () => {
             this._closed = null;
             menu.disconnectObject(tracker);
             pointer.updateArrowSide(side);
+            menu.actor.remove_style_class_name(MENU_CLASS);
         };
         menu.connectObject(
             'menu-closed', () => this._closed?.(),
             'destroy', () => (this._closed = null), tracker);
         menu.open();
         pointer.setPosition(this._anchor, 0.5);
+    }
+
+    /** Colours come from Caelestia's current scheme. Without one, menus keep GNOME's. */
+    _loadStyle() {
+        let style;
+        try {
+            const read = path => new TextDecoder().decode(GLib.file_get_contents(path)[1]);
+            const {colours} = JSON.parse(read(GLib.build_filenamev(
+                [GLib.get_user_state_dir(), 'caelestia', 'scheme.json'])));
+            style = read(`${this._path}/menu.css`).replace(/@(\w+)@/g, (_, name) => {
+                if (!/^[0-9a-f]{6}$/i.test(colours[name]))
+                    throw new Error(`no colour ${name}`);
+                return `#${colours[name]}`;
+            });
+            if (style === this._style)
+                return true;
+            this._unloadStyle();
+            GLib.file_set_contents(this._sheet.get_path(), style);
+            this._theme().load_stylesheet(this._sheet);
+            this._style = style;
+            return true;
+        } catch (e) {
+            console.warn(`caelestia-gnome: menus keep GNOME's colours: ${e.message}`);
+            return false;
+        }
+    }
+
+    _unloadStyle() {
+        if (this._style === null)
+            return;
+        this._style = null;
+        this._theme().unload_stylesheet(this._sheet);
+        GLib.unlink(this._sheet.get_path());
+    }
+
+    _theme() {
+        return St.ThemeContext.get_for_stage(global.stage).get_theme();
     }
 
     /** All but GNOME's own, which Caelestia replaces, and those that are in its tray already. */

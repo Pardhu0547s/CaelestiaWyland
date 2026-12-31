@@ -144,10 +144,20 @@ try:
     time.sleep(0.5)
     check("next to the bar", lambda: js("const [x,y]=T.icon.menu.box.get_transformed_position();"
           f"JSON.stringify([x>=60&&x<90,y>{H // 2}&&y+T.icon.menu.box.height<={H}])"), [True, True])
+    scheme = dir / "state/caelestia/scheme.json"
+    surface = lambda: json.loads(scheme.read_text())["colours"]["surface"]
+    background = lambda menu: js(f"T.{menu}.menu.box.get_theme_node().get_background_color().to_string()")[1:7]
+    check("in Caelestia's colours", lambda: background("icon") == surface())
     click(W // 2, H // 2)
     check("clicking elsewhere closes it", menus, [False, False])
-    time.sleep(0.5); click(30, H - 210)
+    time.sleep(0.5)
+    check("a menu that opens elsewhere keeps GNOME's colours", lambda: background("icon") != surface())
+    colours = json.loads(scheme.read_text())
+    colours["colours"]["surface"] = "123456"
+    scheme.write_text(json.dumps(colours)); time.sleep(0.5)
+    click(30, H - 210)
     check("the text opens the other menu", menus, [False, True])
+    check("in the new colours after a change", lambda: background("text"), "123456")
     key(ESC)
     check("Escape closes it", menus, [False, False])
     js("T.icon.container.visible=false;1")
@@ -179,6 +189,7 @@ try:
     check("the stop buttons return to the panel", lambda: js(BUTTON + ".container.get_parent()===Main.panel._rightBox"))
     check("a button's menu opens at the panel again", lambda: (js("T.icon.menu.open();1"), time.sleep(0.5),
           js("T.icon.menu.box.get_transformed_position()[1]<100"))[2])
+    check("the menus' colours are gone", lambda: (dir / "run/caelestia-gnome-menu.css").exists(), False)
     check("the shell exits with it", lambda: not list((dir / "run/hypr").glob("caelestia-gnome-*")))
 finally:
     if app:

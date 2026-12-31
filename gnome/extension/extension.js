@@ -203,7 +203,7 @@ export default class CaelestiaExtension extends Extension {
                 this._updateFocus();
             },
         });
-        this._panelItems = new PanelItems(() => this._queueState());
+        this._panelItems = new PanelItems(this.path, () => this._queueState());
         this._followBackgrounds();
         this._followWallpaper();
         this._connectState();
