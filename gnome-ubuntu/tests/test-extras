@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""End-to-end test of the light/dark style, the newer shortcuts, colour picking and the options file."""
+from testlib import *
+
+SHIFT = 0xffe1
+state = dir / "home/.local/state/caelestia"
+gs = lambda *a: out("gsettings", *a)
+mode = lambda: json.loads((state / "scheme.json").read_text())["mode"]
+style = lambda: gs("get", "org.gnome.desktop.interface", "color-scheme").strip("'")
+theme = lambda: gs("get", "org.gnome.desktop.interface", "gtk-theme").strip("'")
+def hypr(*args):
+    return out(dir / "home/.local/lib/caelestia-gnome/bin/hyprctl", *args)
+def launcher():
+    return ipc("drawers", "isOpen", "launcher")
+def restart(options):
+    (dir / "home/.config/caelestia/gnome.json").write_text(options)
+    js("Main.extensionManager.disableExtension('caelestia-gnome@local');1"); time.sleep(1)
+    js("Main.extensionManager.enableExtension('caelestia-gnome@local');1")
+    check("it starts again", lambda: js(f"{EXT}._active===true&&{EXT}._windows.size>=4"), timeout=25)
+    time.sleep(2)
+
+session = start()
+try:
+    ready(session); plug_mouse(); key(ESC); time.sleep(0.5)
+    gs("set", "org.gnome.desktop.interface", "gtk-theme", "Yaru-dark")
+    before = style()
+    time.sleep(2)
+    check("starting changes no style", style, before)
+    out("caelestia", "scheme", "set", "-n", "dynamic"); time.sleep(1)
+    for m, s, t in (("light", "default", "Yaru"), ("dark", "prefer-dark", "Yaru-dark"), ("light", "default", "Yaru")):
+        out("caelestia", "scheme", "set", "-m", m)
+        check(f"{m} in Caelestia reaches GNOME", style, s)
+        check("and older apps", theme, t)
+    time.sleep(1)
+    for s, m in (("prefer-dark", "dark"), ("default", "light"), ("prefer-dark", "dark")):
+        gs("set", "org.gnome.desktop.interface", "color-scheme", s)
+        check(f"{s} in GNOME reaches Caelestia", mode, m, timeout=10)
+        time.sleep(1)
+        check("and stays", lambda: (style(), mode()), (s, m))
+    for s in ("default", "prefer-dark") * 3 + ("default",):
+        gs("set", "org.gnome.desktop.interface", "color-scheme", s)
+    time.sleep(6)
+    check("both agree after quick changes", lambda: (style(), mode()), ("default", "light"))
+    for s in ("prefer-dark", "default", "prefer-dark"):
+        gs("set", "org.gnome.desktop.interface", "color-scheme", s); time.sleep(0.4)
+    time.sleep(6)
+    check("and after slower ones", lambda: (style(), mode()), ("prefer-dark", "dark"))
+
+    for letter, what in (("v", ">clip "), ("e", ">emoji ")):
+        key(SUPER, SHIFT, ord(letter))
+        check(f"Super+Shift+{letter.upper()} opens the launcher", launcher, "1")
+        time.sleep(1.5); subprocess.run([here / "test-shot", dir, dir / f"{what.strip(' >')}.png"])
+        key(ESC); check("and it closes", launcher, "0")
+
+    clip = lambda: out("wl-paste", "-n")
+    app = open_window()
+    check("a window with pure colours opens", lambda: js(FOCUS), "Test, window", timeout=10)
+    time.sleep(1)
+    x, y, w, h = js(f"const r={WIN}.get_frame_rect();JSON.stringify([r.x,r.y,r.width,r.height])")
+    move(W // 2, 100)
+    key(SUPER, SHIFT, ord("c")); time.sleep(1)
+    click(x + w // 2, y + h - 40)
+    check("Super+Shift+C copies the colour that is clicked", clip, "#0000ff")
+    key(SUPER, SHIFT, ord("c")); time.sleep(1); key(ESC); time.sleep(0.5)
+    check("Escape picks nothing", lambda: (clip(), js(f"{EXT}._picking")), ("#0000ff", False))
+    app.kill()
+
+    videos = dir / "home/Videos/Recordings"
+    key(SUPER, SHIFT, ord("r"))
+    check("Super+Shift+R starts a recording", lambda: bool(subprocess.run(
+        ["pgrep", "-f", f"{dir}/home/.local/lib/caelestia-gnome/bin/gpu-screen-recorder"], capture_output=True).stdout), timeout=10)
+    time.sleep(3); key(SUPER, SHIFT, ord("r"))
+    check("and ends it", lambda: len([f for f in videos.glob("*.mp4") if f.stat().st_size > 1000]), 1, timeout=10)
+
+    power = lambda: out("gdbus", "call", "--session", "-d", "org.gnome.Mutter.DisplayConfig", "-o",
+                        "/org/gnome/Mutter/DisplayConfig", "-m", "org.freedesktop.DBus.Properties.Get",
+                        "org.gnome.Mutter.DisplayConfig", "PowerSaveMode")
+    print("      power save:", power())
+    hypr("dispatch", 'hl.dsp.dpms({ action = "disable" })')
+    check("the screens turn off", lambda: js(f"{EXT}._screensOff"))
+    print("      power save:", power())
+    time.sleep(1); move(300, 300)
+    check("moving the mouse brings them back", lambda: js(f"{EXT}._screensOff"), False)
+    hypr("dispatch", 'hl.dsp.dpms({ action = "disable" })'); time.sleep(0.5)
+    hypr("dispatch", 'hl.dsp.dpms({ action = "enable" })')
+    check("so does asking for it", lambda: js(f"{EXT}._screensOff"), False)
+
+    restart('{"shortcuts": {"<Super>g": "sidebar", "<Super>b": null}, "syncStyle": false}')
+    key(SUPER, ord("g"))
+    check("gnome.json changes a shortcut", lambda: ipc("drawers", "isOpen", "sidebar"), "1")
+    key(SUPER, ord("g")); time.sleep(0.5); key(SUPER, ord("b")); time.sleep(1)
+    check("and removes one", lambda: ipc("drawers", "isOpen", "sidebar"), "0")
+    out("caelestia", "scheme", "set", "-m", "light"); time.sleep(2)
+    check("and keeps the styles apart", style, "prefer-dark")
+    restart('{"shortcuts": ')
+    key(SUPER, ord("g"))
+    check("a broken gnome.json is ignored", lambda: ipc("drawers", "isOpen", "dashboard"), "1")
+finally:
+    finish(session)
+report("gnome.json is not used")

@@ -21,7 +21,7 @@ for p,comps in enumerate(pages):
     for n,c in enumerate(comps):
         if c in SKIP or c not in files: continue
         s=open(files[c]).read()
-        stack=[] if n==0 else [PARENT[n],n] if p==6-0 and n in PARENT else [n]
+        stack=[] if n==0 else [PARENT[n],n] if p==7 and n in PARENT else [n]
         t=re.search(r'^    title: '+S,s,re.M)
         title=t[1] if t else None
         if title and n: out.append((title,'""',p,stack))

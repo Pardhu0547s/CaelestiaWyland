@@ -18,8 +18,10 @@ import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extension
 
 import {LockScreen} from './lock.js';
 import {PanelItems} from './panel.js';
+import {StyleSync} from './style.js';
 
 // Free in a default Ubuntu session. Tapping Super opens the launcher.
+// ~/.config/caelestia/gnome.json can change these and the switches below.
 const SHORTCUTS = {
     '<Super>g': 'dashboard',
     '<Super>b': 'sidebar',
@@ -27,16 +29,24 @@ const SHORTCUTS = {
     '<Super>k': 'showall',
     '<Super>i': 'nexus',
     '<Super>x': 'session',
-    // These three are handled below
+    // The others are handled below
     '<Super>z': 'special',
     '<Super><Shift>z': 'set-aside',
     '<Super><Shift>s': 'screenshot',
+    '<Super><Shift>r': 'record',
+    '<Super><Shift>v': 'clipboard',
+    '<Super><Shift>e': 'emoji',
+    '<Super><Shift>c': 'pick-colour',
 };
 
-// Caelestia's launcher replaces GNOME's app grid
-const HIDE_APP_GRID = true;
-// A wallpaper chosen in GNOME is used in Caelestia, and the other way round
-const SYNC_WALLPAPER = true;
+const OPTIONS = {
+    // Caelestia's launcher replaces GNOME's app grid
+    hideAppGrid: true,
+    // A wallpaper chosen in GNOME is used in Caelestia, and the other way round
+    syncWallpaper: true,
+    // The same for the light or dark style
+    syncStyle: true,
+};
 
 const LAYER_TITLE = 'caelestia-layer:';
 const LAYER_TOP = 2;
@@ -74,6 +84,7 @@ export default class CaelestiaExtension extends Extension {
             return;
         }
         this._enabled = true;
+        this._loadOptions();
         this._quickExits = 0;
         this._layers = new Map(); // id -> last message from the bridge
         this._windows = new Map(); // id -> Meta.Window
@@ -146,6 +157,8 @@ export default class CaelestiaExtension extends Extension {
         this._linkFace();
         this._start();
         this._followWallpaper();
+        if (this._options.syncStyle)
+            this._style = new StyleSync(mode => this._run('scheme', 'set', '-m', mode));
     }
 
     disable() {
@@ -168,6 +181,9 @@ export default class CaelestiaExtension extends Extension {
         this._enabled = false;
         this._hideSpecial();
         this._unfollowWallpaper();
+        this._style?.destroy();
+        this._style = null;
+        this._setScreensOn(true);
         this._lock.destroy();
         this._lock = null;
         this._deactivate();
@@ -200,6 +216,30 @@ export default class CaelestiaExtension extends Extension {
         this._stdin = this._stdout = this._proc = this._cancellable = null;
         this._keymap = this._sources = this._injections = this._lastFocus = null;
         this._layers = this._windows = null;
+    }
+
+    // {"shortcuts": {"<Super>g": "sidebar", "<Super>k": null}, "syncStyle": false}
+    _loadOptions() {
+        this._options = {...OPTIONS};
+        this._shortcuts = {...SHORTCUTS};
+        const path = GLib.build_filenamev([GLib.get_user_config_dir(), 'caelestia', 'gnome.json']);
+        if (!GLib.file_test(path, GLib.FileTest.EXISTS))
+            return;
+        try {
+            const own = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(path)[1]));
+            for (const name of Object.keys(OPTIONS)) {
+                if (typeof own[name] === 'boolean')
+                    this._options[name] = own[name];
+            }
+            for (const [keys, action] of Object.entries(own.shortcuts ?? {})) {
+                if (action)
+                    this._shortcuts[keys] = String(action);
+                else
+                    delete this._shortcuts[keys];
+            }
+        } catch (e) {
+            console.warn(`Caelestia: gnome.json is not used: ${e.message}`);
+        }
     }
 
     _after(ms, fn) {
@@ -340,6 +380,9 @@ export default class CaelestiaExtension extends Extension {
         case 'panel-open':
             this._panelItems.open(m.id);
             break;
+        case 'dpms':
+            this._setScreensOn(m.on);
+            break;
         case 'animations':
             this._setAnimations(m.on);
             break;
@@ -367,7 +410,7 @@ export default class CaelestiaExtension extends Extension {
         this._syncStruts();
 
         this._accels = new Map();
-        for (const [accel, name] of Object.entries(SHORTCUTS)) {
+        for (const [accel, name] of Object.entries(this._shortcuts)) {
             const action = global.display.grab_accelerator(accel, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
             if (action === Meta.KeyBindingAction.NONE) {
                 console.warn(`Caelestia: ${accel} is already in use`);
@@ -385,6 +428,14 @@ export default class CaelestiaExtension extends Extension {
                 this._toggleAside(global.display.focus_window);
             else if (name === 'screenshot')
                 this._run('screenshot', 'region', '--clipboard');
+            else if (name === 'record')
+                this._run('record', 'toggle');
+            else if (name === 'clipboard')
+                this._ipc('launcher', 'search', '>clip ');
+            else if (name === 'emoji')
+                this._ipc('launcher', 'search', '>emoji ');
+            else if (name === 'pick-colour')
+                this._pickColour().catch(e => console.warn(`Caelestia: no colour picked: ${e.message}`));
             else if (name)
                 this._press(name);
         });
@@ -548,18 +599,19 @@ export default class CaelestiaExtension extends Extension {
         const overlayKey = GObject.signal_lookup('overlay-key', Meta.Display.$gtype);
         const superPressed = () => GObject.signal_get_invocation_hint(global.display)?.signal_id === overlayKey;
         const {controls} = Main.overview._overview;
+        const {hideAppGrid} = this._options;
         this._injections.overrideMethod(Main.overview, 'show', original =>
             function (state, ...args) {
-                if (!superPressed() && !(HIDE_APP_GRID && state === ControlsState.APP_GRID))
+                if (!superPressed() && !(hideAppGrid && state === ControlsState.APP_GRID))
                     original.call(this, state, ...args);
             });
         this._injections.overrideMethod(controls, '_shiftState', original =>
             function (direction) {
                 const toGrid = direction === Meta.MotionDirection.UP && Main.overview.visible;
-                if (!superPressed() && !(HIDE_APP_GRID && toGrid))
+                if (!superPressed() && !(hideAppGrid && toGrid))
                     original.call(this, direction);
             });
-        if (!HIDE_APP_GRID)
+        if (!hideAppGrid)
             return;
         this._injections.overrideMethod(controls, 'gestureBegin', original =>
             function (tracker) {
@@ -850,13 +902,58 @@ export default class CaelestiaExtension extends Extension {
             settings.inhibit_animations();
     }
 
-    // ---- Screenshots ----
+    // ---- Turning the screens off ----
+
+    _setScreensOn(on) {
+        if (on === !this._screensOff)
+            return;
+        this._screensOff = !on;
+        const idle = global.backend.get_core_idle_monitor();
+        if (this._activeWatch)
+            idle.remove_watch(this._activeWatch);
+        this._activeWatch = 0;
+        Gio.DBus.session.call('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig',
+            'org.freedesktop.DBus.Properties', 'Set', new GLib.Variant('(ssv)',
+                ['org.gnome.Mutter.DisplayConfig', 'PowerSaveMode', new GLib.Variant('i', on ? 0 : 3)]),
+            null, Gio.DBusCallFlags.NONE, -1, null, null);
+        // Whatever turned them off, moving the mouse or a key has to bring them back
+        if (!on) {
+            this._activeWatch = idle.add_user_active_watch(() => {
+                this._activeWatch = 0;
+                this._setScreensOn(true);
+            });
+        }
+    }
+
+    // ---- Screenshots and colours ----
 
     _run(...args) {
         try {
-            Gio.Subprocess.new([`${GLib.get_home_dir()}/.local/bin/caelestia`, ...args], Gio.SubprocessFlags.NONE);
+            return Gio.Subprocess.new([`${GLib.get_home_dir()}/.local/bin/caelestia`, ...args], Gio.SubprocessFlags.NONE);
         } catch (e) {
             console.warn(`Caelestia: could not run caelestia ${args[0]}: ${e.message}`);
+            return null;
+        }
+    }
+
+    _ipc(...args) {
+        return this._run('shell', 'ipc', ...args);
+    }
+
+    // Copies the colour of the pixel that is clicked
+    async _pickColour() {
+        if (this._picking)
+            return;
+        this._picking = true;
+        try {
+            const colour = await new Screenshot.PickPixel(new Shell.Screenshot()).pickAsync();
+            if (!colour)
+                return; // Escape
+            const hex = `#${[colour.red, colour.green, colour.blue].map(n => n.toString(16).padStart(2, '0')).join('')}`;
+            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, hex);
+            this._ipc('toaster', 'success', 'Colour copied', hex, 'colorize');
+        } finally {
+            this._picking = false;
         }
     }
 
@@ -1056,7 +1153,7 @@ export default class CaelestiaExtension extends Extension {
     // ---- Wallpaper ----
 
     _followWallpaper() {
-        if (!SYNC_WALLPAPER)
+        if (!this._options.syncWallpaper)
             return;
         this._wallpaperDir = GLib.build_filenamev([GLib.get_user_state_dir(), 'caelestia-gnome']);
         GLib.mkdir_with_parents(this._wallpaperDir, 0o700);

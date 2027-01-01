@@ -33,14 +33,27 @@ One laptop: Ubuntu 26.10, GNOME Shell 51, Intel graphics. The extension only dec
 | Super+Shift+S | Screenshot of a region or window, copied to the clipboard |
 | Super+Shift+Z | Sets the current window aside, or takes it back |
 | Super+Z | Shows or hides the windows set aside |
+| Super+Shift+R | Starts or ends a recording of the screen, without sound |
+| Super+Shift+V | Clipboard history |
+| Super+Shift+E | Emoji |
+| Super+Shift+C | Copies the colour of the pixel you click |
 
 Print still opens GNOME's own screenshot tool. In the launcher, `>clip ` opens the clipboard history, `>emoji `
-finds emoji and `>screenshot` captures a region to draw on. To change the shortcuts, edit `SHORTCUTS` at the top of `extension.js`.
+finds emoji and `>screenshot` captures a region to draw on.
+
+To change shortcuts or turn off parts of the port, create `~/.config/caelestia/gnome.json` and log in again.
+It may contain any of these; `null` removes a shortcut, and the names are at the top of `extension.js`:
+
+```json
+{
+    "shortcuts": { "<Super>g": "sidebar", "<Super>k": null },
+    "hideAppGrid": false,
+    "syncWallpaper": false,
+    "syncStyle": false
+}
+```
 
 ## Install
-
-These are the versions and options of the working install. The commands for step 2 were put together from that
-install's build settings and have not been run again from start to finish on a clean system.
 
 ### 1. Packages
 
@@ -66,28 +79,15 @@ Rust is needed too, from <https://rustup.rs>.
 
 ### 2. Libraries and programs
 
-Build these in this order, each at the given commit:
-
-| Project | Commit | Extra CMake options |
-| --- | --- | --- |
-| [FTXUI](https://github.com/ArthurSonzogni/FTXUI) | `f921fad2` | `-DCMAKE_POSITION_INDEPENDENT_CODE=ON -DFTXUI_BUILD_EXAMPLES=OFF -DFTXUI_BUILD_DOCS=OFF` |
-| [cava](https://github.com/LukashonakV/cava) | `8d6e963d` | built with its own instructions, as a library |
-| [caelestia lib](https://github.com/caelestia-dots/lib) | `4b30efa6` | `-DINSTALL_SUDOERS=OFF -DINSTALL_QMLDIR=lib/qt6/qml` |
-| [m3shapes](https://github.com/soramanew/m3shapes) | `32ad9ce3` | `-DINSTALL_QMLDIR=lib/qt6/qml` |
-| [Quickshell](https://git.outfoxxed.me/quickshell/quickshell) | `9b0f339b` | `-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-pthread -DINSTALL_QML_PREFIX=lib/qt6/qml` |
-| [caelestia cli](https://github.com/caelestia-dots/cli) | `1d306637` | |
-| this repository | | `-DENABLE_MODULES=plugin -DCMAKE_CXX_FLAGS="-isystem $HOME/.local/include"` |
-
-Before building, apply `quickshell-local.patch` to Quickshell, `lib-gnome.patch` to the lib and
-`cli-gnome.patch` to the CLI with `git apply`. Then, in each project:
-
 ```sh
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
-    -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_PREFIX_PATH="$HOME/.local" EXTRA_OPTIONS
-cmake --build build && cmake --install build
+./gnome-ubuntu/build.sh
 ```
 
-Rebuild Quickshell after Qt updates.
+This downloads and builds FTXUI, cava, Caelestia's library, m3shapes, Quickshell, Caelestia's CLI and the
+shell's plugin at versions that work together, with the patches from this folder, and installs them to
+`~/.local`. It takes about six minutes on a fast laptop.
+
+After an update of Qt, Quickshell may no longer start. Then run `./gnome-ubuntu/build.sh quickshell plugin`.
 
 ### 3. Shell, bridge and extension
 
@@ -104,6 +104,14 @@ gnome-extensions disable ubuntu-dock@ubuntu.com
 gnome-extensions enable caelestia-gnome@local
 ```
 
+## Is everything working?
+
+```sh
+./gnome-ubuntu/check.sh
+```
+
+This checks the install and the running session, and changes nothing. Run it after a restart or an update.
+
 ## Lock screen
 
 GNOME locks the session and stays in charge of it. Caelestia's lock screen is drawn on top, checks the
@@ -114,8 +122,8 @@ set `"lock": {"enabled": false}` in `~/.config/caelestia/shell.json`.
 
 ## Wallpaper
 
-A wallpaper chosen in GNOME is used in Caelestia, and the other way round. To turn that off, set
-`SYNC_WALLPAPER` to `false` at the top of `extension.js`. `HIDE_APP_GRID` there brings GNOME's app grid back.
+A wallpaper chosen in GNOME is used in Caelestia, and the other way round. The same goes for the light or dark
+style. Caelestia picks that to suit a new wallpaper, so GNOME's apps follow. See `gnome.json` above to turn it off.
 
 ## Recording, special workspace and game mode
 
@@ -158,6 +166,8 @@ password (they need the `dbus-daemon` package):
 ./gnome-ubuntu/tests/test-panel
 ./gnome-ubuntu/tests/test-weather
 ./gnome-ubuntu/tests/test-restart
+./gnome-ubuntu/tests/test-extras
+./gnome-ubuntu/tests/test-settings
 ```
 
 ## Turning it off
@@ -173,5 +183,7 @@ GNOME's own top bar comes back straight away.
 - The clipboard history keeps the last 200 items on disk, unencrypted. Copies that password managers mark as
   secret are skipped. `>clear` in the launcher deletes everything.
 - Idle timers are left to GNOME (`config/shell.json`).
+- Blur behind transparent panels, tearing and the rest of Hyprland's effects do not exist in GNOME.
+- On Intel, the GPU's usage is the share of time in which it was awake.
 - Any program you run can ask the bridge for a picture of the screen, as on Hyprland. GNOME normally asks first.
 - After changing settings pages, run `make-search-index.py` in a patched shell to refresh the settings search.
