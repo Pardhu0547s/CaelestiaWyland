@@ -20,6 +20,8 @@ PageBase {
     property bool connecting: false
     property bool failed: false
     property bool success: false
+    // The network this page saved, which is removed again if it cannot be reached
+    property string created
 
     function submit(): void {
         const ssid = ssidField.text.trim();
@@ -36,6 +38,8 @@ PageBase {
 
         root.failed = false;
         root.connecting = true;
+        if (!Nmcli.hasSavedProfile(ssid))
+            root.created = ssid;
 
         Nmcli.addHiddenNetwork(ssid, root.secured ? passwordField.text : "", root.secured ? "wpa" : "none", hiddenToggle.checked, result => {
             root.connecting = false;
@@ -46,10 +50,16 @@ PageBase {
                 root.failed = true;
                 if (root.secured)
                     passwordField.isError = true;
-                // Clean up the half-created profile so a retry starts fresh.
-                Nmcli.forgetNetwork(ssid);
+                root.forgetCreated();
             }
         });
+    }
+
+    // Never touches a network that was saved before
+    function forgetCreated(): void {
+        if (created)
+            Nmcli.forgetNetwork(created);
+        created = "";
     }
 
     title: Tr.tr("Add network")
@@ -63,12 +73,8 @@ PageBase {
 
         Connections {
             function onSubPageClosed(): void {
-                if (root.success)
-                    return;
-
-                const ssid = ssidField.text.trim();
-                if (ssid)
-                    Nmcli.forgetNetwork(ssid);
+                if (!root.success)
+                    root.forgetCreated();
             }
 
             target: root.nState

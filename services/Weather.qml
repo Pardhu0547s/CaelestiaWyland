@@ -247,8 +247,12 @@ Singleton {
                 loc = result.latitude + "," + result.longitude;
                 city = fixCityName(result.name);
             } else {
+                // Asking again would give the same answer, so wait for another name
+                console.warn(lc, `No place is called "${cityName}"`);
+                retryTimer.stop();
                 loc = "";
-                reload();
+                cc = undefined;
+                city = Tr.trCtx("Unknown city", "weather location unavailable");
             }
         }, failed);
     }
