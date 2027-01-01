@@ -5,6 +5,7 @@
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
@@ -66,6 +67,7 @@ const FRAME_OVERLAP = 1;
 // Without these panel buttons nothing on screen tells that it is being recorded or shared
 const STOP_BUTTONS = ['screenRecording', 'screenSharing'];
 const STOP_BUTTONS_MARGIN = 12;
+const DASH_ICON_PADDING = 6; // as in GNOME's style
 const WALLPAPER_DELAY_MS = 500;
 
 const PREVIEW_SIZE = 1280;
@@ -537,6 +539,7 @@ export default class CaelestiaExtension extends Extension {
         this._injections.clear();
         if (this._appGridHidden) {
             this._appGridHidden = false;
+            this._unsizeDash();
             Main.overview._overview.controls.dash._showAppsIcon.show();
             Main.wm.allowKeybinding('toggle-application-view',
                 Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
@@ -636,9 +639,34 @@ export default class CaelestiaExtension extends Extension {
             });
         controls.dash.showAppsButton.checked = false;
         controls.dash._showAppsIcon.hide();
+        this._sizeDash(controls.dash);
         Main.wm.allowKeybinding('toggle-application-view', Shell.ActionMode.NONE);
         this._appGridHidden = true;
     }
+
+    // The background of GNOME's dash is as high as the button that is hidden now, which no
+    // longer follows the size of the icons
+    _sizeDash(dash) {
+        const sizer = dash._background.get_first_child();
+        const constraint = sizer.get_constraints().find(c => c.coordinate === Clutter.BindCoordinate.HEIGHT);
+        if (!constraint)
+            return;
+        sizer.remove_constraint(constraint);
+        const size = () => {
+            const {scale_factor: scale} = St.ThemeContext.get_for_stage(global.stage);
+            sizer.height = (dash.iconSize + 2 * DASH_ICON_PADDING) * scale;
+        };
+        const id = dash.connect('icon-size-changed', size);
+        size();
+        this._unsizeDash = () => {
+            this._unsizeDash = () => {};
+            dash.disconnect(id);
+            sizer.set_height(-1);
+            sizer.add_constraint(constraint);
+        };
+    }
+
+    _unsizeDash() {}
 
     _syncStruts() {
         this._strutActors?.forEach(a => {

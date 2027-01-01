@@ -89,6 +89,14 @@ try:
     drag(x + 40 + w - 3, y + 30 + h * .6, -60, 0)
     check("and is resized at its edge", place, f"{x + 40} {y + 30} {w - 60} {h}")
 
+    dash = "Main.overview._overview.controls.dash"
+    js("Main.overview.show();1"); time.sleep(1); shot("overview")
+    for size in (64, 32, 64): # as with many or few open apps
+        js(f"(()=>{{const d={dash};d.iconSize={size};d.emit('icon-size-changed');d._box.get_children().forEach(c=>c.child?._delegate?.icon?.setIconSize({size}))}})()"); time.sleep(.4)
+        check(f"GNOME's bar of open apps fits around icons of {size}", lambda: js(f"{dash}._background.height-{dash}._box.get_children()[0].child._delegate.icon.height"), 24)
+    check("in Caelestia's colours", lambda: css(dash + "._background", "background_color"), colour("surfaceContainer"))
+    js("Main.overview.hide();1"); time.sleep(.6)
+
     accent = lambda: out("gsettings", "get", "org.gnome.desktop.interface", "accent-color").strip("'")
     out("gsettings", "set", "org.gnome.desktop.interface", "accent-color", "slate")
     names = []

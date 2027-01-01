@@ -131,7 +131,7 @@ set `"lock": {"enabled": false}` in `~/.config/caelestia/shell.json`.
 A wallpaper chosen in GNOME is used in Caelestia, and the other way round. The same goes for the light or dark
 style. Caelestia picks that to suit a new wallpaper, so GNOME's apps follow. See `gnome.json` above to turn it off.
 
-GNOME's own dialogs (logging out, passwords, running a command), its window switcher and its remaining indicators
+GNOME's overview, its dialogs (logging out, passwords, running a command), its window switcher and its remaining indicators
 use Caelestia's colours as well (`styleDialogs`). The accent colour of GNOME's apps becomes the closest of GNOME's
 nine when Caelestia's main colour changes (`syncAccent`).
 

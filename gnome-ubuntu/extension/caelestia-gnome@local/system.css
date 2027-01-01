@@ -26,3 +26,28 @@
 .ws-switcher-indicator { background-color: @outline@; }
 .ws-switcher-indicator:active { background-color: @primary@; }
 .osd-window .level { -barlevel-background-color: @surfaceContainerHighest@; -barlevel-active-background-color: @primary@; }
+
+/* The overview */
+#overviewGroup { background-color: @surface@; color: @onSurface@; }
+#dash .dash-background { background-color: @surfaceContainer@; border-radius: 28px; }
+#dash .dash-item-container .overview-tile .overview-icon { background-color: transparent; color: @onSurface@; border-radius: 18px; }
+#dash .dash-item-container .overview-tile:hover .overview-icon, #dash .dash-item-container .overview-tile:focus .overview-icon, #dash .dash-item-container .overview-tile:focus .overview-icon:hover { background-color: @surfaceContainerHighest@; box-shadow: none !important; }
+#dash .dash-item-container .overview-tile:active .overview-icon, #dash .dash-item-container .overview-tile:active .overview-icon:hover, #dash .dash-item-container .overview-tile:active .overview-icon:focus { background-color: @secondaryContainer@; }
+/* Between the icon and the edge instead of on the icon */
+#dash .dash-item-container .app-grid-running-dot { width: 14px; height: 4px; border-radius: 2px; background-color: @primary@; offset-y: -4px; }
+#dash .dash-separator { background-color: @outlineVariant@; }
+.dash-label, .window-caption { background-color: @onSurface@; color: @surface@; border-color: transparent; border-radius: 10px; }
+.search-entry { background-color: @surfaceContainerHigh@; color: @onSurface@; }
+.search-entry:hover { background-color: @surfaceContainerHighest@; color: @onSurface@; }
+.search-entry:focus { background-color: @surfaceContainerHigh@; color: @onSurface@; box-shadow: inset 0 0 0 2px @primary@ !important; }
+.search-entry StLabel.hint-text, .search-entry .search-entry-icon { color: @onSurfaceVariant@; }
+.workspace-thumbnails .workspace-thumbnail { background-color: @surfaceContainerHighest@; border-radius: 6px; }
+.workspace-thumbnail-indicator { border-color: @primary@; }
+.window-close { background-color: @surfaceContainerHighest@; color: @onSurface@; }
+.window-close:hover, .window-close:active { background-color: @primary@; color: @onPrimary@; }
+.search-section-content { background-color: @surfaceContainer@; color: @onSurface@; border-radius: 28px; }
+.search-statustext { color: @onSurfaceVariant@; }
+.search-provider-icon, .list-search-provider-details, .list-search-result, .list-search-result-title, .list-search-result StIcon, .overview-tile, .grid-search-result { color: @onSurface@; }
+.search-provider-icon:hover, .list-search-result:hover, .search-provider-icon:focus, .list-search-result:focus, .list-search-result:selected { background-color: @surfaceContainerHighest@; color: @onSurface@; }
+.list-search-result-description { color: @onSurfaceVariant@; }
+.overview-tile:hover, .overview-tile:focus, .overview-tile:active, .overview-tile:selected, .overview-tile:highlighted, .overview-tile:checked, .grid-search-result:hover, .grid-search-result:focus, .grid-search-result:active, .grid-search-result:selected, .grid-search-result:highlighted, .grid-search-result:checked { background-color: @surfaceContainerHighest@; color: @onSurface@; }
