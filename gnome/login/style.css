@@ -1,4 +1,5 @@
 /* A name between @ signs stands for a colour of the scheme, with a slash and a number for its opacity in percent; 12px between them for a length on a 630px high card. */
+.caelestia-wallpaper { background-size: cover; background-position: center; }
 .caelestia-card { background-color: @surface/30@; border-radius: @40px@; padding: @16px@; }
 .caelestia-column { width: @317px@; spacing: @12px@; }
 .caelestia-centre { padding-top: @34px@; }

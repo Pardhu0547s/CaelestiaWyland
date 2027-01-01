@@ -50,6 +50,10 @@ try:
         check("Super opens the launcher", is_open, "1")
         key(SUPER)
         check("and closes it", is_open, "0")
+    mark = dir / "run/gnome-shell-disable-extensions"
+    check("GNOME may turn extensions off at first", mark.exists)
+    check("but not once Caelestia runs well", lambda: [mark.exists(), mark.is_symlink()], [False, True], timeout=25)
+    check("GNOME can still clean up its mark", mark.is_symlink, False, timeout=60)
 finally:
     os.environ.pop("KEEP")
     finish(session)

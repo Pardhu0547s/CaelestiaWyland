@@ -41,12 +41,18 @@ fi
 
 user=${SUDO_USER:-${root:+$USER}}
 : "${user:?run this with sudo from your own account}"
-scheme=$(getent passwd "$user" | cut -d: -f6)/.local/state/caelestia/scheme.json
+home=$(getent passwd "$user" | cut -d: -f6)
+[[ -z $root ]] || home=$HOME
 install -d "$extension" "$db/gdm.d/locks" "$(dirname "$profile")"
 install -m 644 -t "$extension" "$source"/{extension.js,metadata.json,style.css}
-# Your current colours, read with your own rights
+# These two are yours, so that they can follow a new wallpaper, and are made with your own rights only
+for file in scheme.json wallpaper; do
+    : > "$extension/$file"
+    chown "$user" "$extension/$file"
+done
 if [[ $EUID == 0 ]]; then as_user=(runuser -u "$user" --); else as_user=(); fi
-"${as_user[@]}" cat "$scheme" > "$extension/scheme.json" || rm -f "$extension/scheme.json"
+"${as_user[@]}" env HOME="$home" CAELESTIA_LOGIN_DIR="$extension" "$(dirname "$(readlink -f "$0")")/login-look" ||
+    echo "the login screen uses its default colours" >&2
 printf '[org/gnome/shell]\nenabled-extensions=["%s"]\ndisable-user-extensions=false\n' "$uuid" > "$settings"
 rm -f "${former[@]}"
 # Ubuntu's own profile does not read these settings
@@ -54,6 +60,6 @@ if [[ ! -e $profile ]]; then
     printf 'user-db:user\nsystem-db:gdm\nfile-db:/var/lib/gdm3/greeter-dconf-defaults\n' > "$profile"
 fi
 compile
-echo "Installed. It shows the next time you log out. Run this again to update its colours."
+echo "Installed. It shows the next time you log out. Choose its wallpaper in Caelestia's settings, under Wallpaper & style."
 echo "To undo: sudo $(readlink -f "$0") --uninstall"
 echo "Should you ever be stuck at the login screen, press Ctrl+Alt+F3, log in and run that."

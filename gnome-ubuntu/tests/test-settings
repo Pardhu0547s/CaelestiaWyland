@@ -48,6 +48,19 @@ try:
     time.sleep(0.5); click(X + WW - 70, Y + 297)
     check("and the next click turns it on again", night, "true")
     search("dark", "Wallpaper & style")
+    search("login screen", "Wallpaper & style")
+    if pathlib.Path("/usr/share/gnome-shell/extensions/caelestia-login@caelestia-dots.github.io").exists():
+        move(X + 760, Y + 500); time.sleep(0.3)
+        for _ in range(12):
+            js("_p.notify_discrete_scroll(imports.gi.GLib.get_monotonic_time(),imports.gi.Clutter.ScrollDirection.DOWN,0);1")
+        time.sleep(1.2)
+        choice = lambda: json.loads((dir / "home/.config/caelestia/login.json").read_text())["wallpaper"]
+        for n, name in enumerate(("same", "separate")):
+            click(X + 1051, Y + 420); time.sleep(1)
+            subprocess.run([here / "test-shot", dir, dir / f"login-menu-{n}.png"])
+            click(X + 980, Y + 470 + 42 * n)
+            check(f"the login screen's wallpaper can be {name}", choice, name)
+            time.sleep(1)
     search("location", "Language & region")
     click(X + WW - 174, Y + 270); time.sleep(0.3); type_text("chennai"); key(0xff0d)
     check("the weather location is saved", lambda: config().get("services", {}).get("weatherLocation"), "chennai")

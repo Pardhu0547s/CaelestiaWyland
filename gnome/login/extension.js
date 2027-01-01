@@ -1,7 +1,8 @@
 // Draws Caelestia's lock screen card behind GDM's login dialog.
 //
-// GDM's own dialog keeps asking for the password and checking it. It is only moved and
-// recoloured, and the wallpaper stays the login screen's own, so whatever goes wrong here leaves a login screen that works.
+// GDM's own dialog keeps asking for the password and checking it. It is only moved and recoloured,
+// so whatever goes wrong here leaves a login screen that works. The wallpaper stays the login
+// screen's own, unless the user has chosen to see the desktop's.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -101,6 +102,7 @@ export default class CaelestiaLoginExtension extends Extension {
         this._backdrop = new St.Widget();
         this._group.insert_child_at_index(this._backdrop, 0);
         this._group.add_style_class_name('caelestia-login');
+        this._addWallpaper();
 
         const card = new St.BoxLayout({style_class: 'caelestia-card'});
         card.set_size(Math.round(height * ASPECT), height);
@@ -114,6 +116,18 @@ export default class CaelestiaLoginExtension extends Extension {
         card.add_child(this._makeColumn(
             [this._makeCalendar(), ...message ? [this._makeMessage(message)] : []]));
         this._updateClock();
+    }
+
+    _addWallpaper() {
+        const file = Gio.File.new_for_path(GLib.getenv('CAELESTIA_LOGIN_WALLPAPER') ?? `${this.path}/wallpaper`);
+        if (!file.query_exists(null) || !file.query_info('standard::size', Gio.FileQueryInfoFlags.NONE, null).get_size())
+            return;
+        for (const {x, y, width, height} of Main.layoutManager.monitors) {
+            this._backdrop.add_child(new St.Widget({
+                x, y, width, height, style_class: 'caelestia-wallpaper',
+                style: `background-image: url("${file.get_uri()}");`,
+            }));
+        }
     }
 
     _loadStyle(colours) {

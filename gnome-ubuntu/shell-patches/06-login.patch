@@ -1,0 +1,97 @@
+diff --git a/modules/nexus/SearchIndex.qml b/modules/nexus/SearchIndex.qml
+index 1e9be56..8e804f6 100644
+--- a/modules/nexus/SearchIndex.qml
++++ b/modules/nexus/SearchIndex.qml
+@@ -9,6 +9,7 @@ QtObject {
+         { label: Tr.tr("Display wallpaper"), description: Tr.tr("Wallpaper & style"), page: 0, stack: [] },
+         { label: Tr.tr("Slideshow"), description: Tr.tr("Change to a random wallpaper from your folder"), page: 0, stack: [] },
+         { label: Tr.tr("Change wallpaper every"), description: Tr.tr("All are shown once before one comes again"), page: 0, stack: [] },
++        { label: Tr.tr("Login screen wallpaper"), description: Tr.tr("Wallpaper & style"), page: 0, stack: [] },
+         { label: Tr.tr("Transparency"), description: Tr.tr("Wallpaper & style"), page: 0, stack: [] },
+         { label: Tr.tr("Dark theme"), description: Tr.tr("Wallpaper & style"), page: 0, stack: [] },
+         { label: Tr.tr("Wallpapers"), description: "", page: 0, stack: [1] },
+diff --git a/modules/nexus/pages/WallpaperAndStyle.qml b/modules/nexus/pages/WallpaperAndStyle.qml
+index 0e8a7de..a331d72 100644
+--- a/modules/nexus/pages/WallpaperAndStyle.qml
++++ b/modules/nexus/pages/WallpaperAndStyle.qml
+@@ -182,6 +182,31 @@ PageBase {
+             }
+         }
+ 
++        SelectRow {
++            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
++
++            visible: LoginScreen.installed
++            label: Tr.tr("Login screen wallpaper")
++            subtext: LoginScreen.same ? Tr.tr("The desktop's wallpaper and colours") : Tr.tr("Set with the app GDM Settings")
++            menuItems: [loginSame, loginSeparate]
++            active: LoginScreen.same ? loginSame : loginSeparate
++            onSelected: item => LoginScreen.choose(item.value)
++
++            MenuItem {
++                id: loginSame
++
++                text: Tr.tr("Same as desktop")
++                value: "same"
++            }
++
++            MenuItem {
++                id: loginSeparate
++
++                text: Tr.tr("Separate")
++                value: "separate"
++            }
++        }
++
+         ToggleRow {
+             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+ 
+diff --git a/services/LoginScreen.qml b/services/LoginScreen.qml
+new file mode 100644
+index 0000000..85dbc2a
+--- /dev/null
++++ b/services/LoginScreen.qml
+@@ -0,0 +1,43 @@
++pragma Singleton
++
++import QtQuick
++import Quickshell
++import Quickshell.Io
++import qs.utils
++
++// Which wallpaper the login screen has. The GNOME extension reads login.json and passes it on
++Singleton {
++    id: root
++
++    readonly property bool installed: extension.loaded
++    readonly property bool same: adapter.wallpaper === "same"
++
++    function choose(wallpaper: string): void {
++        adapter.wallpaper = wallpaper;
++        file.writeAdapter();
++    }
++
++    FileView {
++        id: extension
++
++        path: "/usr/share/gnome-shell/extensions/caelestia-login@caelestia-dots.github.io/metadata.json"
++        printErrors: false
++        blockLoading: true
++    }
++
++    FileView {
++        id: file
++
++        path: `${Paths.config}/login.json`
++        printErrors: false
++        blockLoading: true
++        watchChanges: true
++        onFileChanged: reload()
++
++        JsonAdapter {
++            id: adapter
++
++            property string wallpaper: "separate"
++        }
++    }
++}

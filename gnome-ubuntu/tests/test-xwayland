@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""End-to-end test of losing Xwayland, which happens on logout. GNOME must not freeze."""
+from testlib import *
+os.environ["XWAYLAND"] = " "
+
+def children(pid, name):
+    found = subprocess.run(["pgrep", "-P", str(pid), "-x", name], capture_output=True, text=True).stdout
+    return [int(p) for p in found.split()]
+
+session = start()
+window = None
+try:
+    ready(session)
+    shell = int(js("new imports.gi.Gio.Credentials().get_unix_pid()"))
+    x11 = {**env(), "GDK_BACKEND": "x11", "DISPLAY": js("imports.gi.GLib.getenv('DISPLAY')"),
+           "XAUTHORITY": js("imports.gi.GLib.getenv('XAUTHORITY')")}
+    (dir / "window.js").write_text(WINDOW)
+    for n in range(1, 4):
+        window = subprocess.Popen(["gjs", "-m", dir / "window.js"], env=x11, stderr=subprocess.DEVNULL)
+        focused = "global.display.focus_window?.get_client_type() === imports.gi.Meta.WindowClientType.X11"
+        check(f"{n}: an X11 window has the focus", lambda: js(focused), timeout=15)
+        server = children(shell, "Xwayland")
+        check("Xwayland runs", lambda: len(server), 1)
+        os.kill(server[0], signal.SIGTERM)
+        check("GNOME answers without it", lambda: js("1 + 1"), 2)
+        check("and no longer has the window", lambda: js(focused), False)
+        window.kill(); window.wait()
+    key(ESC); time.sleep(0.5)
+    key(SUPER)
+    check("the launcher still opens", lambda: ipc("drawers", "isOpen", "launcher"), "1")
+finally:
+    if window:
+        window.kill()
+    finish(session)
+report()

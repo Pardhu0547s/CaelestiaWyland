@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Gives the login screen its wallpaper and colours, if they changed. Needs install-login-screen.sh first.
+# With {"wallpaper": "same"} in ~/.config/caelestia/login.json they are the desktop's. Otherwise the login
+# screen keeps its own wallpaper, such as the one set with the app GDM Settings, and the colours come from that.
+set -euo pipefail
+
+theme=${CAELESTIA_LOGIN_THEME:-/usr/share/gnome-shell/gnome-shell-theme.gresource}
+login=${CAELESTIA_LOGIN_DIR:-/usr/share/gnome-shell/extensions/caelestia-login@caelestia-dots.github.io}
+colours=$login/scheme.json
+picture=$login/wallpaper
+state=$HOME/.local/state/caelestia
+[[ -w $colours && -w $picture ]] || exit 0
+exec 9< "$colours"
+flock 9
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# The files belong to the user but their folder does not, so they can only be written in place
+put() { cmp -s "$1" "$2" || cat "$1" > "$2"; }
+
+choice=$(python3 -Ic 'import json, sys; print(json.load(open(sys.argv[1])).get("wallpaper"))' \
+    "$HOME/.config/caelestia/login.json" 2> /dev/null || true)
+desktop=$(cat "$state/wallpaper/path.txt" 2> /dev/null || true)
+# The login screen cannot show videos
+if [[ $choice == same && -r $desktop && $(file -Lb --mime-type -- "$desktop") == image/* ]]; then
+    put "$state/scheme.json" "$colours"
+    put "$desktop" "$picture"
+    exit
+fi
+
+# The time of the change, as a copied file can keep an old date
+if [[ -s $colours && ! -s $picture ]] && (($(stat -Lc %Z "$theme") < $(stat -c %Z "$colours"))); then
+    exit
+fi
+# A home of its own keeps Caelestia from changing the desktop's wallpaper and colours
+isolated() {
+    env -i PATH="$PATH" HOME="$tmp" XDG_RUNTIME_DIR="$tmp" LANG=C.UTF-8 GSETTINGS_BACKEND=memory \
+        QT_QPA_PLATFORM=offscreen timeout 30 "$HOME/.local/bin/caelestia" "$@" > "$tmp/log" 2>&1
+}
+made=$tmp/.local/state/caelestia/scheme.json
+if ! gresource extract "$theme" /org/gnome/shell/theme/background > "$tmp/wallpaper" 2> /dev/null || [[ ! -s $tmp/wallpaper ]]; then
+    made=$state/scheme.json
+elif ! isolated scheme set -n dynamic || ! isolated wallpaper set "$tmp/wallpaper" || [[ ! -s $made ]]; then
+    echo "no colours could be made from the login wallpaper; using your current ones" >&2
+    made=$state/scheme.json
+fi
+cat "$made" > "$colours"
+: > "$picture"

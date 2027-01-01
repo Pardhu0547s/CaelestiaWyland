@@ -10,4 +10,6 @@ install -m755 "$here/caelestia-gnome-bridge/target/release/caelestia-gnome-bridg
 ln -sf ../caelestia-gnome-bridge "$lib/bin/hyprctl"
 install -m755 "$here/recorder/gpu-screen-recorder" "$lib/bin/gpu-screen-recorder"
 cp "$here/extension/caelestia-gnome@local/"* "$ext/"
+rm -f "$lib/login-colours" # its former name
+install -m755 "$here/login-look" "$lib/login-look"
 echo "Installed. Log out and back in to load changes to the extension."

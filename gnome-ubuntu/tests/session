@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the port in a headless GNOME Shell with its own home, buses and stand-in for GDM.
-# usage: [SIZE="1600x900 1280x800"] [GREETER=1] session DIR    (ends when this process ends)
+# usage: [XWAYLAND=" "] [SIZE="1600x900 1280x800"] [GREETER=1] session DIR    (ends when this process ends)
 set -euo pipefail
 
 dir=$(mkdir -p "$1" && cd "$1" && pwd)
@@ -19,6 +19,8 @@ if [[ ${2-} != inner ]]; then
     lib=$home/.local/lib/caelestia-gnome
     ln -sf "$here/caelestia-gnome-bridge/target/release/caelestia-gnome-bridge" "$lib/caelestia-gnome-bridge"
     ln -sf ../caelestia-gnome-bridge "$lib/bin/hyprctl"
+    # Never let a test change the real login screen
+    [[ -z ${CAELESTIA_LOGIN_THEME-} ]] || ln -sf "$here/login-look" "$lib/login-look"
     ln -sf "$here/recorder/gpu-screen-recorder" "$lib/bin/gpu-screen-recorder"
     # A prefix with builds to test in place of the installed ones
     if [[ -n ${STAGE-} && -L $home/.local/bin ]]; then
@@ -87,7 +89,7 @@ JS
             "auth requisite pam_deny.so" "auth required pam_permit.so" > "$shell/assets/pam.d/passwd"
     fi
     exec env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" USER="$USER" LOGNAME="$USER" HOME="$home" SIZE="${SIZE-}" \
-        ${GREETER:+GREETER=1} ${STAGE:+LD_LIBRARY_PATH="$STAGE/lib"} XDG_RUNTIME_DIR="$dir/run" GSETTINGS_BACKEND=keyfile \
+        ${XWAYLAND:+XWAYLAND="$XWAYLAND"} ${GREETER:+GREETER=1} CAELESTIA_LOGIN_WALLPAPER="$dir/login-wallpaper" ${CAELESTIA_LOGIN_THEME:+CAELESTIA_LOGIN_THEME="$CAELESTIA_LOGIN_THEME" CAELESTIA_LOGIN_DIR="$CAELESTIA_LOGIN_DIR"} ${STAGE:+LD_LIBRARY_PATH="$STAGE/lib"} XDG_RUNTIME_DIR="$dir/run" GSETTINGS_BACKEND=keyfile \
         XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME dbus-run-session -- "$0" "$dir" inner
 fi
 
@@ -108,6 +110,6 @@ for _ in $(seq 50); do [[ -S $dir/run/system-bus ]] && break; sleep 0.1; done
 gdbus wait --address "$DBUS_SYSTEM_BUS_ADDRESS" --timeout 10 org.gnome.DisplayManager 2>/dev/null || sleep 1
 args=(); [[ -n ${GREETER-} ]] && args=(--mode=gdm)
 export CAELESTIA_LOGIN_SCHEME=$dir/login-scheme.json
-gnome-shell "${args[@]}" --headless --no-x11 --wayland-display=wayland-test "${sizes[@]/#/--virtual-monitor=}" \
+gnome-shell "${args[@]}" --headless ${XWAYLAND:- --no-x11} --wayland-display=wayland-test "${sizes[@]/#/--virtual-monitor=}" \
     > "$dir/gnome-shell.log" 2>&1 &
 wait $!

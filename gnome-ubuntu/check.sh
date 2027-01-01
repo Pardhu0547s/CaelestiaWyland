@@ -25,6 +25,9 @@ if [[ $(gsettings get org.gnome.shell disable-user-extensions) == true ]]; then
 fi
 check "the extension is on" bash -c "gnome-extensions info $uuid | grep -q 'State: ACTIVE'"
 check "Quickshell starts (if not, run build.sh quickshell plugin)" "$HOME/.local/bin/quickshell" --version
+xwayland=$(pgrep -P "$(pgrep -U "$UID" -ox gnome-shell)" -x Xwayland)
+[[ -z $xwayland ]] || check "GNOME cannot freeze on logout (if not, log out and back in)" \
+    grep -q caelestia-xwayland "/proc/$xwayland/cgroup"
 bridge=$(pgrep -U "$UID" -of "^$lib/caelestia-gnome-bridge ")
 check "the bridge is running" test -n "$bridge"
 check "the shell is running" pgrep -P "${bridge:-0}"

@@ -48,6 +48,7 @@ It may contain any of these; `null` removes a shortcut, and the names are at the
 {
     "shortcuts": { "<Super>g": "sidebar", "<Super>k": null },
     "hideAppGrid": false,
+    "hideOverviewBar": false,
     "syncWallpaper": false,
     "syncStyle": false,
     "styleDialogs": false,
@@ -115,7 +116,7 @@ gnome-extensions enable caelestia-gnome@local
 This checks the install and the running session, and changes nothing. Run it after a restart or an update.
 
 If Caelestia is gone after logging in, GNOME may have turned all extensions off. It does that when it does not
-close properly within a minute of logging in. Turn them on again with
+close properly within a minute of logging in. Caelestia prevents it once it has run for 20 seconds. Turn them on again with
 `gsettings set org.gnome.shell disable-user-extensions false`.
 
 ## Lock screen
@@ -146,6 +147,8 @@ before one comes again, and damaged pictures are left out. The Random button doe
 `~/.config/caelestia/slideshow.json`: `{ "enabled": true, "minutes": 30 }`. Game mode pauses it.
 
 ## Dock
+
+It takes the place of GNOME's own bar of apps, which is hidden in the overview (`hideOverviewBar` in `gnome.json`).
 
 The dock shows pinned and open apps at the bottom of each screen. It makes room for windows and comes back when the
 cursor reaches the bottom edge. Clicking an app opens it, brings its window to the front, goes on to its next window
@@ -183,9 +186,11 @@ Clicking one opens the extension's own menu in Caelestia's colours. Tray icons s
 sudo ./gnome-ubuntu/install-login-screen.sh
 ```
 
-This gives the login screen the same look, with your current colours. GDM still checks the password. Add
-`--uninstall` to undo it. The app GDM Settings can be used next to it, but its Reset turns this off. The
-tests use a stand-in for GDM. If you are ever stuck there, press Ctrl+Alt+F3, log in and run it with `--uninstall`.
+This gives the login screen the same look. Under Wallpaper & style in Caelestia's settings, choose whether it has
+the same wallpaper and colours as the desktop, or a separate wallpaper, set with the app GDM Settings, and colours
+made from that. Both follow changes while you are logged in. With a video as the wallpaper it is always separate.
+GDM still checks the password. Add `--uninstall` to undo it. GDM Settings' Reset turns this off, too. The tests
+use a stand-in for GDM. If you are ever stuck there, press Ctrl+Alt+F3, log in and run it with `--uninstall`.
 
 ## Tests
 
@@ -209,6 +214,7 @@ watchers:
 ./gnome-ubuntu/tests/test-settings
 ./gnome-ubuntu/tests/test-dock
 ./gnome-ubuntu/tests/test-wifi
+./gnome-ubuntu/tests/test-xwayland
 ```
 
 ## Turning it off
@@ -228,3 +234,5 @@ GNOME's own top bar comes back straight away.
 - On Intel, the GPU's usage is the share of time in which it was awake.
 - Any program you run can ask the bridge for a picture of the screen, as on Hyprland. GNOME normally asks first.
 - After changing settings pages, run `make-search-index.py` in a patched shell to refresh the settings search.
+- GNOME 51 can freeze on logout when Xwayland ends before it. The extension moves Xwayland into a systemd unit of
+  its own (`caelestia-xwayland-….scope`), which ends after GNOME.

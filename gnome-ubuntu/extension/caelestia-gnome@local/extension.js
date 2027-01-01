@@ -45,6 +45,8 @@ const SHORTCUTS = {
 const OPTIONS = {
     // Caelestia's launcher replaces GNOME's app grid
     hideAppGrid: true,
+    // Caelestia's dock has the open apps, so the overview needs no bar for them
+    hideOverviewBar: true,
     // A wallpaper chosen in GNOME is used in Caelestia, and the other way round
     syncWallpaper: true,
     // The same for the light or dark style
@@ -59,6 +61,8 @@ const LAYER_TITLE = 'caelestia-layer:';
 const LAYER_TOP = 2;
 const LAYER_OVERLAY = 3;
 const MAX_QUICK_EXITS = 3;
+const PROVEN_MS = 20000;
+const EXIT_MS = 200;
 
 // GNOME turns this extension off and on again while it locks the screen
 const SUSPEND_MS = 3000;
@@ -69,6 +73,8 @@ const STOP_BUTTONS = ['screenRecording', 'screenSharing'];
 const STOP_BUTTONS_MARGIN = 12;
 const DASH_ICON_PADDING = 6; // as in GNOME's style
 const WALLPAPER_DELAY_MS = 500;
+const LOGIN_THEME = '/usr/share/gnome-shell/gnome-shell-theme.gresource'; // has the login screen's wallpaper
+const LOGIN_DELAY_MS = 1000;
 
 const PREVIEW_SIZE = 1280;
 const PREVIEW_FILES = 8;
@@ -83,6 +89,9 @@ const CLIPBOARD_SECRET = 'x-kde-passwordManagerHint';
 // windows are minimized until theirs is shown. Kept while the extension is off, as GNOME
 // turns it off and on for its own reasons.
 const setAside = new Map();
+
+/** In ms, on the same clock as Xwayland's. Mutter's own function waits for Xwayland to answer. */
+const now = () => Math.floor(GLib.get_monotonic_time() / 1000) >>> 0;
 
 export default class CaelestiaExtension extends Extension {
     enable() {
@@ -116,7 +125,12 @@ export default class CaelestiaExtension extends Extension {
         global.display.connectObject(
             'window-created', (_d, win) => this._onWindow(win),
             'notify::focus-window', () => this._onFocus(),
-            'in-fullscreen-changed', changed, this);
+            'in-fullscreen-changed', changed,
+            'x11-display-opened', () => this._after(500, () => this._outliveShell()),
+            'x11-display-closing', () => this._leaveX11(), this);
+        // GNOME destroys this first when it ends, while timers still run
+        Main.panel.connectObject('destroy', () => (this._ending = true), this);
+        this._outliveShell();
         Main.layoutManager.connectObject('monitors-changed', () => {
             this._syncStruts();
             changed();
@@ -165,6 +179,7 @@ export default class CaelestiaExtension extends Extension {
         this._linkFace();
         this._start();
         this._followWallpaper();
+        this._followLogin();
         if (this._options.syncStyle)
             this._style = new StyleSync(mode => this._run('scheme', 'set', '-m', mode));
         this._systemStyle = new SystemStyle(this.path,
@@ -191,6 +206,9 @@ export default class CaelestiaExtension extends Extension {
         this._enabled = false;
         this._hideSpecial();
         this._unfollowWallpaper();
+        this._loginMonitors?.forEach(m => m.cancel());
+        this._loginMonitors = null;
+        this._loginTimer = 0;
         this._style?.destroy();
         this._style = null;
         this._systemStyle?.destroy();
@@ -209,6 +227,7 @@ export default class CaelestiaExtension extends Extension {
         this._stateTimer = 0;
         global.workspace_manager.disconnectObject(this);
         global.display.disconnectObject(this);
+        Main.panel.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         Main.sessionMode.disconnectObject(this);
         Main.brightnessManager.disconnectObject(this);
@@ -257,7 +276,8 @@ export default class CaelestiaExtension extends Extension {
     _after(ms, fn) {
         const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
             this._timers.delete(id);
-            fn();
+            if (!this._ending)
+                fn();
             return GLib.SOURCE_REMOVE;
         });
         this._timers.add(id);
@@ -291,9 +311,82 @@ export default class CaelestiaExtension extends Extension {
         this._sendState();
         this._lock.report();
         this._proc.wait_async(null, proc => {
-            if (this._enabled && proc === this._proc)
-                this._onExit();
+            // On logout this stops along with GNOME, which has taken its own parts apart already
+            this._after(EXIT_MS, () => {
+                if (this._enabled && proc === this._proc)
+                    this._onExit();
+            });
         });
+        const proc = this._proc;
+        this._after(PROVEN_MS, () => {
+            if (proc === this._proc && this._active)
+                this._keepExtensions();
+        });
+    }
+
+    /**
+     * On logout systemd stops GNOME and Xwayland at once. If Xwayland is gone first, GNOME asks
+     * it for the time whenever a window closes, and waits forever. In a unit of its own that
+     * systemd stops after GNOME's, Xwayland stays until GNOME ends it.
+     */
+    _outliveShell() {
+        try {
+            const read = path => new TextDecoder().decode(GLib.file_get_contents(path)[1]).trim();
+            const unit = cgroup => cgroup.slice(cgroup.lastIndexOf('/') + 1);
+            const own = read('/proc/self/cgroup');
+            if (!unit(own).endsWith('.service'))
+                return;
+            const pid = read('/proc/thread-self/children').split(' ').find(child => {
+                try {
+                    return read(`/proc/${child}/comm`) === 'Xwayland' && read(`/proc/${child}/cgroup`) === own;
+                } catch {
+                    return false; // it has ended
+                }
+            });
+            if (!pid)
+                return;
+            Gio.DBus.session.call('org.freedesktop.systemd1', '/org/freedesktop/systemd1',
+                'org.freedesktop.systemd1.Manager', 'StartTransientUnit',
+                new GLib.Variant('(ssa(sv)a(sa(sv)))', [`caelestia-xwayland-${pid}.scope`, 'fail', [
+                    ['Description', new GLib.Variant('s', 'Xwayland, which has to end after GNOME Shell')],
+                    ['PIDs', new GLib.Variant('au', [Number(pid)])],
+                    ['Before', new GLib.Variant('as', [unit(own)])],
+                    ['Slice', new GLib.Variant('s', 'session.slice')],
+                    ['CollectMode', new GLib.Variant('s', 'inactive-or-failed')],
+                ], []]), null, Gio.DBusCallFlags.NONE, -1, null, (bus, res) => {
+                    try {
+                        bus.call_finish(res);
+                    } catch (e) {
+                        console.warn(`Caelestia: GNOME may freeze on logout: ${e.message}`);
+                    }
+                });
+        } catch (e) {
+            console.warn(`Caelestia: GNOME may freeze on logout: ${e.message}`);
+        }
+    }
+
+    /** GNOME also asks for the time when it loses a focused X11 window along with Xwayland. */
+    _leaveX11() {
+        if (global.display.focus_window?.get_client_type() === Meta.WindowClientType.X11)
+            global.display.unset_input_focus(now());
+    }
+
+    /**
+     * GNOME turns all extensions off when it does not close properly in its first minute, which
+     * it marks with a file. It can freeze on logout, so the mark goes once Caelestia runs well.
+     */
+    _keepExtensions() {
+        const mark = Gio.File.new_for_path(
+            GLib.build_filenamev([GLib.get_user_runtime_dir(), 'gnome-shell-disable-extensions']));
+        try {
+            if (!mark.query_exists(null))
+                return;
+            // GNOME deletes the file later and fails without one. A link to nothing counts as missing.
+            mark.delete(null);
+            mark.make_symbolic_link('caelestia-runs-well', null);
+        } catch (e) {
+            console.warn(`Caelestia: GNOME may turn extensions off after a freeze: ${e.message}`);
+        }
     }
 
     _onExit() {
@@ -316,7 +409,9 @@ export default class CaelestiaExtension extends Extension {
         try {
             this._stdin?.write_all(`${JSON.stringify(msg)}\n`, null);
         } catch (e) {
-            console.warn(`Caelestia: bridge not reachable: ${e.message}`);
+            this._stdin = null; // it has ended, which wait_async reports
+            if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.BROKEN_PIPE))
+                console.warn(`Caelestia: bridge not reachable: ${e.message}`);
         }
     }
 
@@ -540,10 +635,11 @@ export default class CaelestiaExtension extends Extension {
         if (this._overlayBlocked)
             GObject.signal_handler_unblock(global.display, this._overlayBlocked);
         this._injections.clear();
+        this._showDash();
         if (this._appGridHidden) {
             this._appGridHidden = false;
             this._unsizeDash();
-            Main.overview._overview.controls.dash._showAppsIcon.show();
+            Main.overview._overview.controls.dash?._showAppsIcon.show();
             Main.wm.allowKeybinding('toggle-application-view',
                 Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
         }
@@ -619,7 +715,19 @@ export default class CaelestiaExtension extends Extension {
         const overlayKey = GObject.signal_lookup('overlay-key', Meta.Display.$gtype);
         const superPressed = () => GObject.signal_get_invocation_hint(global.display)?.signal_id === overlayKey;
         const {controls} = Main.overview._overview;
-        const {hideAppGrid} = this._options;
+        const {hideAppGrid, hideOverviewBar} = this._options;
+        // Without a style, GNOME fails to measure new apps and leaves them invisible. With no
+        // apps at all it measures the button of the app grid, which has none while it is hidden.
+        this._injections.overrideMethod(controls.dash, '_adjustIconSize', original =>
+            function () {
+                const icons = [...this._box.get_children().filter(c => !c.animatingOut), this._showAppsIcon]
+                    .map(c => c.child?._delegate?.icon).filter(icon => icon);
+                icons.forEach(icon => icon.ensure_style());
+                if (icons[0].icon)
+                    original.call(this);
+            });
+        if (hideOverviewBar)
+            this._hideDash(controls.dash);
         this._injections.overrideMethod(Main.overview, 'show', original =>
             function (state, ...args) {
                 if (!superPressed() && !(hideAppGrid && state === ControlsState.APP_GRID))
@@ -647,6 +755,21 @@ export default class CaelestiaExtension extends Extension {
         this._appGridHidden = true;
     }
 
+    _hideDash(dash) {
+        dash.hide();
+        dash.height = 0; // GNOME keeps its place otherwise
+        // Another extension may replace it with its own
+        const id = dash.connect('destroy', () => (this._showDash = () => {}));
+        this._showDash = () => {
+            this._showDash = () => {};
+            dash.disconnect(id);
+            dash.set_height(-1);
+            dash.show();
+        };
+    }
+
+    _showDash() {}
+
     // The background of GNOME's dash is as high as the button that is hidden now, which no
     // longer follows the size of the icons. Without any icons it would be a narrow strip.
     _sizeDash(dash) {
@@ -664,9 +787,16 @@ export default class CaelestiaExtension extends Extension {
         const show = () => (dash._background.visible = dash._box.get_n_children() > 0);
         const ids = ['child-added', 'child-removed'].map(s => dash._box.connect(s, show));
         show();
+        // Another extension may replace it with its own
+        const gone = dash._background.connect('destroy', () => {
+            this._unsizeDash = () => {};
+            dash.disconnect(id);
+            ids.forEach(i => dash._box.disconnect(i));
+        });
         this._unsizeDash = () => {
             this._unsizeDash = () => {};
             dash.disconnect(id);
+            dash._background.disconnect(gone);
             ids.forEach(i => dash._box.disconnect(i));
             dash._background.show();
             sizer.set_height(-1);
@@ -807,7 +937,7 @@ export default class CaelestiaExtension extends Extension {
 
     _focus(win) {
         if (global.display.focus_window !== win)
-            win.focus(global.display.get_current_time_roundtrip());
+            win.focus(now());
     }
 
     _setGrab(layers) {
@@ -922,7 +1052,7 @@ export default class CaelestiaExtension extends Extension {
         Main.overview.hide();
         this._special = {name, monitor: global.display.get_current_monitor()};
         windows.forEach(w => this._raise(w));
-        windows.at(-1).activate(global.display.get_current_time_roundtrip());
+        windows.at(-1).activate(now());
         this._queueState();
     }
 
@@ -1229,6 +1359,35 @@ export default class CaelestiaExtension extends Extension {
         this._adoptWallpaper();
     }
 
+    /** The login screen cannot read the user's files, so it gets its wallpaper and colours from here. */
+    _followLogin() {
+        const script = `${GLib.get_home_dir()}/.local/lib/caelestia-gnome/login-look`;
+        if (!GLib.file_test(script, GLib.FileTest.IS_EXECUTABLE))
+            return;
+        const update = () => {
+            this._loginTimer ||= this._after(LOGIN_DELAY_MS, () => {
+                this._loginTimer = 0;
+                try {
+                    Gio.Subprocess.new([script], Gio.SubprocessFlags.NONE);
+                } catch (e) {
+                    console.warn(`Caelestia: the login screen stays as it is: ${e.message}`);
+                }
+            });
+        };
+        const state = GLib.build_filenamev([GLib.get_user_state_dir(), 'caelestia']);
+        this._loginMonitors = [
+            GLib.getenv('CAELESTIA_LOGIN_THEME') ?? LOGIN_THEME,
+            GLib.build_filenamev([GLib.get_user_config_dir(), 'caelestia', 'login.json']),
+            `${state}/scheme.json`,
+            `${state}/wallpaper/path.txt`,
+        ].map(path => {
+            const monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+            monitor.connect('changed', update);
+            return monitor;
+        });
+        update();
+    }
+
     _unfollowWallpaper() {
         this._background?.disconnectObject(this);
         this._interface?.disconnectObject(this);
@@ -1480,7 +1639,7 @@ export default class CaelestiaExtension extends Extension {
         case 'focus':
             if (setAside.has(win))
                 this._showSpecial(setAside.get(win).name);
-            Main.activateWindow(win, global.display.get_current_time_roundtrip());
+            Main.activateWindow(win, now());
             break;
         case 'minimize':
             win.minimize();

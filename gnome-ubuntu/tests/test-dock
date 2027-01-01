@@ -35,6 +35,8 @@ try:
     edge = struts()
     window = open_window()
     check("a window opens", lambda: js(f"!!({WIN})")); time.sleep(1.5)
+    dash = "Main.overview._overview.controls.dash"
+    check("GNOME can list it before the overview was ever shown", lambda: js(f"(()=>{{const d={dash};d._box.destroy_all_children();d._redisplay();return d._box.get_children()[0].child._delegate.icon.icon!==null}})()"))
     icon = lambda n: (round(W / 2 + (n - 1) * 60), H - 42) # two pinned and the window
     js(f"{WIN}.activate(0);1"); time.sleep(.5)
     click(*icon(2))
@@ -87,8 +89,9 @@ try:
     drag(x + 40 + w - 3, y + 30 + h * .6, -60, 0)
     check("and is resized at its edge", place, f"{x + 40} {y + 30} {w - 60} {h}")
 
-    dash = "Main.overview._overview.controls.dash"
-    js("Main.overview.show();1"); time.sleep(1); shot("overview")
+    js("Main.overview.show();1"); time.sleep(1); shot("overview-plain")
+    check("the overview has no bar of apps", lambda: js(f"{dash}.mapped||{dash}.height>0"), False)
+    js(f"{EXT}._showDash();1"); time.sleep(.6); shot("overview")
     for size in (64, 32, 64): # as with many or few open apps
         js(f"(()=>{{const d={dash};d.iconSize={size};d.emit('icon-size-changed');d._box.get_children().forEach(c=>c.child?._delegate?.icon?.setIconSize({size}))}})()"); time.sleep(.4)
         check(f"GNOME's bar of open apps fits around icons of {size}", lambda: js(f"{dash}._background.height-{dash}._box.get_children()[0].child._delegate.icon.height"), 24)

@@ -13,6 +13,8 @@ const NAME = 'org.freedesktop.Notifications';
 const PATH = '/org/freedesktop/Notifications';
 const DISMISSED = 2;
 const URGENCIES = new Map([[MessageTray.Urgency.LOW, 0], [MessageTray.Urgency.CRITICAL, 2]]);
+// Only GNOME Shell itself has these
+const ICONS = new Map([['screenshooter-symbolic', 'camera-photo-symbolic']]);
 const REQUEST = 'notification-request-banner';
 const redirected = new WeakSet(); // stays true when this is turned off and on again
 
@@ -130,7 +132,7 @@ export class Notifications {
 
     _iconText(icon) {
         if (icon instanceof Gio.ThemedIcon)
-            return icon.get_names()[0] ?? '';
+            return ICONS.get(icon.get_names()[0]) ?? icon.get_names()[0] ?? '';
         if (icon instanceof Gio.FileIcon)
             return icon.get_file().get_path() ?? '';
         return '';
