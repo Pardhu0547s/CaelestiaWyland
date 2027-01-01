@@ -11,6 +11,7 @@ Item {
     required property ShellScreen screen
     required property ScreenState screenState
     required property bool fullscreen
+    required property bool launcherSeen // It opens and closes in the same place
 
     property bool hovered
     readonly property HyprlandMonitor monitor: Hypr.monitorFor(screen)
@@ -26,7 +27,7 @@ Item {
         });
     }
     readonly property bool shouldBeActive: {
-        if (!Dock.enabled || Dock.apps.length === 0 || fullscreen || screenState.launcher || screenState.session)
+        if (!Dock.enabled || Dock.apps.length === 0 || fullscreen || screenState.launcher || launcherSeen || screenState.session)
             return false;
         return hovered || content.menuOpen || Dock.always || (Dock.settings.show === "free" && !covered);
     }
@@ -43,7 +44,7 @@ Item {
     anchors.bottomMargin: (-height - 5) * offsetScale
     implicitWidth: content.implicitWidth
     implicitHeight: content.implicitHeight
-    opacity: 1 - offsetScale
+    opacity: screenState.launcher || launcherSeen ? 0 : 1 - offsetScale
 
     Binding {
         target: Dock

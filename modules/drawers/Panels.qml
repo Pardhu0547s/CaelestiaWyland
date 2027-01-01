@@ -106,6 +106,7 @@ Item {
         screen: root.screen
         screenState: root.screenState
         fullscreen: root.fullscreen
+        launcherSeen: launcher.offsetScale < 0.97
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
