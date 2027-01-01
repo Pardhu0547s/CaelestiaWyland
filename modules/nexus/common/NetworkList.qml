@@ -19,7 +19,7 @@ ItemList {
     property int limit: 0 // 0 = show all
     property bool enableFilter
 
-    signal networkSelected(ap: Nmcli.AccessPoint)
+    property string selectedSsid // the one being connected to
 
     function networkFilter(ap: Nmcli.AccessPoint): bool {
         return true;
@@ -48,10 +48,9 @@ ItemList {
 
         required property int index
         required property var modelData
-        property bool currentSelected
         property real textOpacity: disabled ? 0.5 : 1
 
-        disabled: currentSelected || Nmcli.connectingSsid() === modelData.ssid
+        disabled: root.selectedSsid === modelData.ssid || Nmcli.connectingSsid() === modelData.ssid
 
         anchors.left: root.list.contentItem.left
         anchors.right: root.list.contentItem.right
@@ -63,9 +62,17 @@ ItemList {
 
         onClicked: {
             if (!modelData.active) {
-                NetworkConnection.handleConnect(modelData);
-                currentSelected = true;
-                root.networkSelected(modelData);
+                const ssid = modelData.ssid;
+                const done = () => {
+                    if (root?.selectedSsid === ssid)
+                        root.selectedSsid = "";
+                };
+                root.selectedSsid = ssid;
+                NetworkConnection.connect(modelData, () => {
+                    done();
+                    root.nState.passwordSsid = ssid;
+                    root.nState.openSubPage(2); // Asks for the password
+                }, done);
             } else {
                 // Active network: open its detail/settings sub-page.
                 root.nState.selectedNetworkSsid = modelData.ssid;
@@ -78,24 +85,6 @@ ItemList {
             Anim {
                 type: Anim.DefaultEffects
             }
-        }
-
-        Connections {
-            function onActiveChanged(): void {
-                if (network.modelData.active)
-                    network.currentSelected = false;
-            }
-
-            target: network.modelData
-        }
-
-        Connections {
-            function onNetworkSelected(ap: Nmcli.AccessPoint): void {
-                if (ap !== network.modelData)
-                    network.currentSelected = false;
-            }
-
-            target: root
         }
 
         RowLayout {

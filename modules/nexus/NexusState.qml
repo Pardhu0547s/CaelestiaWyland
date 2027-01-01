@@ -16,6 +16,7 @@ QtObject {
     property DesktopEntry selectedApp
     property int editingVpnIndex: -1
     property string selectedNetworkSsid
+    property string passwordSsid // network to ask the password of, for the add network page
     property string selectedEthernetInterface
     property bool networkDetailsFromSaved
 
