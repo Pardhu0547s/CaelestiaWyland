@@ -131,6 +131,17 @@ try:
     key(0xffe3, ord("a")); type_text("rightpass"); key(0xff0d)
     check("the settings ask for the password of a new network", active, "Locked")
     time.sleep(1.5); shot("done.png")
+
+    # The password dialog of the bar. New is the last one in its list
+    focused = lambda: js("global.display.focus_window?.get_title()")
+    window = focused(); before = added()
+    move(30, H - 136); time.sleep(1.5); move(200, H - 90); click(378, H - 90); time.sleep(1.2)
+    type_text("wrongpass"); shot("bar-ask.png"); key(0xff0d); time.sleep(1.5); shot("bar-wrong.png")
+    check("the bar asks for a password, and a wrong one is tried and not kept", lambda: [added() - before, "New" in saved()], [1, False])
+    type_text("rightpass"); key(0xff0d)
+    check("the right one connects", active, "New")
+    check("and the window has the keyboard again", focused, window)
+    time.sleep(1); shot("bar-done.png")
 finally:
     finish(session)
 report()

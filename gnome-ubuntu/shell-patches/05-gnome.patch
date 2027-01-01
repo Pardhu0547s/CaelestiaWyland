@@ -1,3 +1,17 @@
+diff --git a/modules/bar/popouts/Wrapper.qml b/modules/bar/popouts/Wrapper.qml
+index 68f85a1..2170f6b 100644
+--- a/modules/bar/popouts/Wrapper.qml
++++ b/modules/bar/popouts/Wrapper.qml
+@@ -91,7 +91,8 @@ Item {
+     }
+ 
+     HyprlandFocusGrab {
+-        active: root.isDetached
++        // GNOME only gives panels the keyboard while they hold on to it
++        active: root.isDetached || (root.hasCurrent && root.currentName === "wirelesspassword")
+         windows: [QsWindow.window]
+         onCleared: root.close()
+     }
 diff --git a/modules/nexus/SearchIndex.qml b/modules/nexus/SearchIndex.qml
 index 2fba6f8..1e9be56 100644
 --- a/modules/nexus/SearchIndex.qml
@@ -63,10 +77,10 @@ index 4c80dbc..69b1bd7 100644
                  Hyprland.refreshWorkspaces();
                  Hyprland.refreshMonitors();
 diff --git a/shell.qml b/shell.qml
-index b1116e9..c96182c 100644
+index 6f0eb09..75520d1 100644
 --- a/shell.qml
 +++ b/shell.qml
-@@ -54,7 +54,6 @@ ShellRoot {
+@@ -48,7 +48,6 @@ ShellRoot {
      Shortcuts {}
      IpcReceiver {}
      BatteryMonitor {}
