@@ -191,7 +191,7 @@ Scope {
 
     InternalIpc.Handler {
         function random(): void {
-            Wallpapers.setRandom();
+            Slideshow.random();
         }
 
         function pause(): void {

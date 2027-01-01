@@ -67,8 +67,10 @@ try:
 
     d = "Main.endSessionDialog"
     js(d + ".OpenAsync([0,0,60,[]],{return_value(){},return_dbus_error(){}});1"); time.sleep(1)
+    check("the logout dialog opens", lambda: js(d + ".state"), 0, timeout=15) # State.OPENED
     check("the logout dialog has Caelestia's colours", lambda: css(d + ".dialogLayout._dialog", "background_color"), "#" + scheme()["colours"]["surfaceContainer"])
     shot("logout"); js(d + ".close();1"); time.sleep(0.6)
+    check("and it closes", lambda: js("Main.modalCount"), 0)
     dash = "Main.overview._overview.controls.dash"
     js("Main.overview.show();1"); time.sleep(1); shot("overview")
     check("and so has the overview", lambda: css(dash + "._background", "background_color"), "#" + scheme()["colours"]["surfaceContainer"])

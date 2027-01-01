@@ -447,7 +447,10 @@ impl Desktop {
                 "ok".into()
             }
             // Other compositor styling has no GNOME counterpart, so accept and ignore it.
-            "eval" | "keyword" => "ok".into(),
+            "eval" | "keyword" => {
+                log::debug!("ignored, GNOME has nothing like it: {cmd}");
+                "ok".into()
+            }
             _ => "unknown request".into(),
         }
     }

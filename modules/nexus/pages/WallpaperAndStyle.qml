@@ -9,6 +9,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.components.widgets
+import qs.services
 import qs.modules.nexus.common
 
 PageBase {
@@ -121,21 +122,74 @@ PageBase {
         ToggleRow {
             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
 
-            text: Tr.tr("Transparency")
-            // TRANSLATORS: %1/%2 = opacity values from 0 to 1 for the base surface and layered surfaces
-            subtext: Tr.tr("Base %1, layers %2").arg(Tokens.transparency.base).arg(Tokens.transparency.layers)
-            checked: Tokens.transparency.enabled
-            onToggled: GlobalConfig.appearance.transparency.enabled = checked
+            text: Tr.tr("Slideshow")
+            subtext: Tr.tr("Change to a random wallpaper from your folder")
+            checked: Slideshow.settings.enabled
+            onToggled: Slideshow.save("enabled", checked)
+        }
+
+        SelectRow {
+            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+
+            label: Tr.tr("Change wallpaper every")
+            subtext: Tr.tr("All are shown once before one comes again")
+            menuItems: [every5, every15, every30, every60, every180, every1440]
+            active: menuItems.find(i => i.value === Slideshow.settings.minutes) ?? null
+            fallbackText: Tr.tr("%1 minutes").arg(Slideshow.settings.minutes)
+            fallbackIcon: "timer"
+            onSelected: item => Slideshow.save("minutes", item.value)
+
+            MenuItem {
+                id: every5
+
+                text: Tr.tr("5 minutes")
+                value: 5
+            }
+
+            MenuItem {
+                id: every15
+
+                text: Tr.tr("15 minutes")
+                value: 15
+            }
+
+            MenuItem {
+                id: every30
+
+                text: Tr.tr("30 minutes")
+                value: 30
+            }
+
+            MenuItem {
+                id: every60
+
+                text: Tr.tr("1 hour")
+                value: 60
+            }
+
+            MenuItem {
+                id: every180
+
+                text: Tr.tr("3 hours")
+                value: 180
+            }
+
+            MenuItem {
+                id: every1440
+
+                text: Tr.tr("1 day")
+                value: 1440
+            }
         }
 
         ToggleRow {
             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
 
-            text: Tr.tr("Blur")
-            subtext: Tr.tr("Blur shell surfaces")
-            disabled: !Tokens.transparency.enabled
-            checked: Tokens.transparency.blurEnabled
-            onToggled: GlobalConfig.appearance.transparency.blurEnabled = checked
+            text: Tr.tr("Transparency")
+            // TRANSLATORS: %1/%2 = opacity values from 0 to 1 for the base surface and layered surfaces
+            subtext: Tr.tr("Base %1, layers %2").arg(Tokens.transparency.base).arg(Tokens.transparency.layers)
+            checked: Tokens.transparency.enabled
+            onToggled: GlobalConfig.appearance.transparency.enabled = checked
         }
 
         ToggleRow {

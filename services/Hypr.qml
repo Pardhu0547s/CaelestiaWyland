@@ -130,18 +130,10 @@ Singleton {
         return ipc.tags?.some(tag => ignoredTags.includes(tag.replace(/\*$/, ""))) ?? false;
     }
 
-    function reloadDynamicConfs(): void {
-        const keys = ["Caps_Lock", "Num_Lock", "code:66"];
-        const flags = "{ locked = true, non_consuming = true, ignore_mods = true, release = true, transparent = true, submap_universal = true }";
-
-        extras.batchMessage(keys.map(key => `eval hl.bind(${luaString(key)}, hl.dsp.global("caelestia:refreshDevices"), ${flags})`));
-    }
-
     onFocusedSpecialWorkspaceChanged: {
         if (focusedSpecialWorkspace)
             lastSpecialWorkspace = focusedSpecialWorkspace;
     }
-    Component.onCompleted: reloadDynamicConfs()
 
     Connections {
         function onRawEvent(event: HyprlandEvent): void {
@@ -151,7 +143,6 @@ Singleton {
 
             if (n === "configreloaded") {
                 root.configReloaded();
-                root.reloadDynamicConfs();
             } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
                 Hyprland.refreshWorkspaces();
                 Hyprland.refreshMonitors();

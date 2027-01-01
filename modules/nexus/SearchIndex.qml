@@ -7,8 +7,9 @@ import Caelestia.I18n
 QtObject {
     readonly property list<var> entries: [
         { label: Tr.tr("Display wallpaper"), description: Tr.tr("Wallpaper & style"), page: 0, stack: [] },
+        { label: Tr.tr("Slideshow"), description: Tr.tr("Change to a random wallpaper from your folder"), page: 0, stack: [] },
+        { label: Tr.tr("Change wallpaper every"), description: Tr.tr("All are shown once before one comes again"), page: 0, stack: [] },
         { label: Tr.tr("Transparency"), description: Tr.tr("Wallpaper & style"), page: 0, stack: [] },
-        { label: Tr.tr("Blur"), description: Tr.tr("Blur shell surfaces"), page: 0, stack: [] },
         { label: Tr.tr("Dark theme"), description: Tr.tr("Wallpaper & style"), page: 0, stack: [] },
         { label: Tr.tr("Wallpapers"), description: "", page: 0, stack: [1] },
         { label: Tr.tr("Browse"), description: Tr.tr("Wallpapers"), page: 0, stack: [1] },

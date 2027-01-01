@@ -91,7 +91,8 @@ Item {
     }
 
     HyprlandFocusGrab {
-        active: root.isDetached
+        // GNOME only gives panels the keyboard while they hold on to it
+        active: root.isDetached || (root.hasCurrent && root.currentName === "wirelesspassword")
         windows: [QsWindow.window]
         onCleared: root.close()
     }

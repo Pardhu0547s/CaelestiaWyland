@@ -10,6 +10,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.components.filedialog
+import qs.services
 import qs.modules.nexus.common
 
 PageBase {
@@ -61,7 +62,7 @@ PageBase {
                 verticalPadding: Tokens.padding.medium
                 type: IconTextButton.Tonal
                 onClicked: {
-                    Wallpapers.setRandom(); // TODO: add random
+                    Slideshow.random();
                     root.nState.closeSubPage();
                 }
             }

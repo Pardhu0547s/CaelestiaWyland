@@ -19,7 +19,7 @@ Item {
     implicitWidth: hours.implicitWidth + minutes.implicitWidth + Tokens.spacing.small
     implicitHeight: hourMetrics.tightBoundingRect.height
 
-    StyledText {
+    Digits {
         id: hours
 
         y: -root.calcTopOff(hourMetrics)
@@ -30,12 +30,12 @@ Item {
         TextMetrics {
             id: hourMetrics
 
-            text: hours.text
+            text: "00" // The same for every time
             font: hours.font
         }
     }
 
-    StyledText {
+    Digits {
         id: minutes
 
         anchors.right: parent.right
@@ -48,7 +48,7 @@ Item {
         TextMetrics {
             id: minuteMetrics
 
-            text: minutes.text
+            text: "00"
             font: minutes.font
         }
     }

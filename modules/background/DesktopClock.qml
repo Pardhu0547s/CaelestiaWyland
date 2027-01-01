@@ -27,29 +27,25 @@ Item {
     // How bright the darkest and brightest parts behind the clock are, from 0 to 1
     property real darkest: 0
     property real brightest: 0
-    readonly property var range: {
-        if (bgEnabled)
-            return [luminance(Colours.palette.surface), luminance(Colours.palette.surface)];
-        // The sound waves move behind the clock as well
-        const wave = waves ? [Colours.palette.primary, Colours.palette.inversePrimary].map(c => 0.7 * luminance(c)) : [];
-        return [Math.min(darkest, ...wave.map(w => w + 0.3 * darkest)), Math.max(brightest, ...wave.map(w => w + 0.3 * brightest))];
-    }
-    // Dark text where that is easier to read, and bright text elsewhere
-    readonly property bool onBright: ((range[0] + 0.05) / 0.05 > 1.05 / (range[1] + 0.05)) !== invertColors
+    // Without the darkest and brightest quarter
+    property real darker: 0
+    property real lowest: 0
+    property real highest: 0
+    property real brighter: 0
+    readonly property var range: withWaves(darkest, brightest)
+    readonly property var most: withWaves(darker, brighter)
+    // Neither dark nor bright text can be read on all of it, so the letters get a thin edge.
+    // Bright ones look better unless nearly all of it is bright
+    readonly property bool mixed: !bgEnabled && (extremes[0] + 0.05) / 0.05 < 4.5 && 1.05 / (extremes[1] + 0.05) < 4.5
+    readonly property var extremes: withWaves(lowest, highest)
+    readonly property color edge: fromLch(onBright ? 0.97 : 0.2, 0.07, toLch(Colours.palette.primary)[2])
+    // Dark text where most of the wallpaper behind it is bright, and bright text elsewhere
+    readonly property bool onBright: (bgEnabled ? light : mixed ? darker > 0.42 : (most[0] + 0.05) / 0.05 > 1.05 / (most[1] + 0.05)) !== invertColors
     readonly property bool useContainers: light !== onBright
-    readonly property color shadeColour: light === onBright ? Colours.palette.surface : Colours.palette.inverseSurface
-    // Only where the wallpaper has both bright and dark parts, which no colour suits
-    readonly property real shade: {
-        if (bgEnabled)
-            return 0;
-        let a = 0;
-        while (a < 0.85 && contrast(onBright ? Qt.color("black") : Qt.color("white"), a) < 7)
-            a += 0.05;
-        return a;
-    }
     readonly property color safePrimary: readable(useContainers ? Colours.palette.primaryContainer : Colours.palette.primary)
-    readonly property color safeSecondary: readable(useContainers ? Colours.palette.secondaryContainer : Colours.palette.secondary)
-    readonly property color safeTertiary: readable(useContainers ? Colours.palette.tertiaryContainer : Colours.palette.tertiary)
+    // The secondary colour of the theme is nearly grey
+    readonly property color safeSecondary: readable(useContainers ? Colours.palette.tertiaryContainer : Colours.palette.tertiary)
+    readonly property color safeTertiary: readable(useContainers ? Colours.palette.secondaryContainer : Colours.palette.secondary)
 
     function linear(v: real): real {
         return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
@@ -59,24 +55,63 @@ Item {
         return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
     }
 
-    // With the part behind the clock that is closest to the colour, under a shade this strong
-    function contrast(c: color, strength: real): real {
-        const l = onBright ? range[0] : range[1];
-        const grey = l <= 0.0031308 ? l * 12.92 : 1.055 * Math.pow(l, 1 / 2.4) - 0.055;
-        const mix = v => v * strength + grey * (1 - strength);
-        const back = luminance(Qt.rgba(mix(shadeColour.r), mix(shadeColour.g), mix(shadeColour.b), 1));
-        const text = luminance(c);
-        return (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+    // The sound waves move behind the clock as well
+    function withWaves(low: real, high: real): var {
+        if (bgEnabled)
+            return [luminance(Colours.palette.surface), luminance(Colours.palette.surface)];
+        const wave = waves ? [Colours.palette.primary, Colours.palette.inversePrimary].map(c => 0.7 * luminance(c)) : [];
+        return [Math.min(low, ...wave.map(w => w + 0.3 * low)), Math.max(high, ...wave.map(w => w + 0.3 * high))];
     }
 
-    // The colour of the theme, as much brighter or darker as it takes
+    // With the part behind the clock that is closest to the colour, and below 1 on the wrong side of it
+    function contrast(c: color): real {
+        return onBright ? (range[0] + 0.05) / (luminance(c) + 0.05) : (luminance(c) + 0.05) / (range[1] + 0.05);
+    }
+
+    // Lightness, colourfulness and hue as the eye sees them (OKLCH)
+    function toLch(c: color): var {
+        const [r, g, b] = [c.r, c.g, c.b].map(linear);
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        const n = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        const u = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * n;
+        const v = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * n;
+        return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * n, Math.hypot(u, v), Math.atan2(v, u)];
+    }
+
+    // With less colour if the screen cannot show that much at this lightness
+    function fromLch(light: real, chroma: real, hue: real): color {
+        for (let c = chroma; ; c = Math.max(0, c - 0.005)) {
+            const u = c * Math.cos(hue);
+            const v = c * Math.sin(hue);
+            const l = Math.pow(light + 0.3963377774 * u + 0.2158037573 * v, 3);
+            const m = Math.pow(light - 0.1055613458 * u - 0.0638541728 * v, 3);
+            const n = Math.pow(light - 0.0894841775 * u - 1.291485548 * v, 3);
+            const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * n, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * n, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * n];
+            if (c === 0 || rgb.every(x => x > -0.001 && x < 1.001)) {
+                const [r, g, b] = rgb.map(x => Math.max(0, Math.min(1, x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055)));
+                return Qt.rgba(r, g, b, 1);
+            }
+        }
+    }
+
+    // The colour of the theme, as much brighter or darker as it takes, but never black or white
     function readable(c: color): color {
-        const end = onBright ? 0 : 1;
-        let t = 0;
-        let res = c;
-        while (t < 1 && contrast(res, shade) < (onBright && shade === 0 ? 7 : 5.5)) {
-            t = Math.min(1, t + 0.05);
-            res = Qt.rgba(c.r + (end - c.r) * t, c.g + (end - c.g) * t, c.b + (end - c.b) * t, 1);
+        let [light, chroma, hue] = toLch(c);
+        // Near the main colour, as the others can be foreign to the wallpaper
+        const main = toLch(Colours.palette.primary)[2];
+        const turn = Math.atan2(Math.sin(hue - main), Math.cos(hue - main));
+        hue = main + Math.max(-0.6, Math.min(0.6, turn));
+        // A wallpaper without colours has a grey theme
+        const grey = chroma <= 0.012;
+        if (!grey)
+            chroma = Math.max(chroma, 0.12);
+        const end = onBright ? (grey ? 0.15 : 0.27) : (grey ? 0.98 : 0.93);
+        light = onBright ? Math.max(end, Math.min(light, 0.5)) : Math.min(end, Math.max(light, 0.75));
+        let res = fromLch(light, chroma, hue);
+        while (light !== end && contrast(res) < 4.5) {
+            light = onBright ? Math.max(end, light - 0.02) : Math.min(end, light + 0.02);
+            res = fromLch(light, chroma, hue);
         }
         return res;
     }
@@ -134,13 +169,21 @@ Item {
                 if (!Config.background.wallpaperEnabled) {
                     root.darkest = 0;
                     root.brightest = 1;
+                    root.lowest = 0;
+                    root.highest = 1;
+                    root.darker = 0;
+                    root.brighter = 1;
                 }
                 return;
             }
             found.sort((a, b) => a - b);
             // A few stray pixels do not matter
-            root.darkest = found[Math.floor(found.length * 0.08)];
-            root.brightest = found[Math.floor(found.length * 0.92)];
+            root.darkest = found[Math.floor(found.length * 0.15)];
+            root.brightest = found[Math.floor(found.length * 0.85)];
+            root.lowest = found[Math.floor(found.length * 0.05)];
+            root.highest = found[Math.floor(found.length * 0.95)];
+            root.darker = found[Math.floor(found.length * 0.25)];
+            root.brighter = found[Math.floor(found.length * 0.75)];
         }
     }
 
@@ -181,6 +224,13 @@ Item {
         target: Wallpapers
     }
 
+    Timer {
+        running: root.visible && PersistentState.wallpaperPlaying && /\.(gif|apng|mp4|mkv|webm|mov|avi|m4v)$/i.test(Wallpapers.current)
+        repeat: true
+        interval: 3000
+        onTriggered: root.look()
+    }
+
     // Wallpapers can move
     Connections {
         function onMinuteStrChanged(): void {
@@ -188,39 +238,6 @@ Item {
         }
 
         target: Time
-    }
-
-    // Soft at its edges
-    Item {
-        anchors.fill: parent
-        anchors.margins: -80
-        opacity: root.shade
-        visible: opacity > 0
-        layer.enabled: visible
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blur: 1
-            blurMax: 64
-            blurMultiplier: 0.5
-            autoPaddingEnabled: false
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 72
-            radius: Tokens.rounding.extraLarge
-            color: root.shadeColour
-
-            Behavior on color {
-                CAnim {}
-            }
-        }
-
-        Behavior on opacity {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
     }
 
     implicitWidth: layout.implicitWidth + (Tokens.padding.large * 4 * root.clockScale)
@@ -234,9 +251,9 @@ Item {
         layer.enabled: Config.background.desktopClock.shadow.enabled
         layer.effect: MultiEffect {
             shadowEnabled: true
-            shadowColor: root.onBright ? "white" : "black"
-            shadowOpacity: Config.background.desktopClock.shadow.opacity
-            shadowBlur: Config.background.desktopClock.shadow.blur
+            shadowColor: root.mixed ? root.edge : root.onBright ? "white" : "black"
+            shadowOpacity: root.mixed ? 1 : Config.background.desktopClock.shadow.opacity
+            shadowBlur: root.mixed ? 0.12 : Config.background.desktopClock.shadow.blur
         }
 
         Loader {
@@ -279,24 +296,30 @@ Item {
             RowLayout {
                 spacing: Tokens.spacing.small
 
-                StyledText {
+                Digits {
                     text: Time.hourStr
                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * 3 * root.clockScale).weight(Font.Bold).build()
                     color: root.safePrimary
+                    style: root.mixed ? Text.Outline : Text.Normal
+                    styleColor: root.edge
                 }
 
                 StyledText {
                     text: ":"
                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * 3 * root.clockScale).build()
                     color: root.safeTertiary
+                    style: root.mixed ? Text.Outline : Text.Normal
+                    styleColor: root.edge
                     opacity: 0.8
                     Layout.topMargin: -Tokens.padding.large * 1.5 * root.clockScale
                 }
 
-                StyledText {
+                Digits {
                     text: Time.minuteStr
                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * 3 * root.clockScale).weight(Font.Bold).build()
                     color: root.safeSecondary
+                    style: root.mixed ? Text.Outline : Text.Normal
+                    styleColor: root.edge
                 }
 
                 Loader {
@@ -311,6 +334,8 @@ Item {
                         text: Time.amPmStr
                         font: Tokens.font.clock.size(Tokens.font.title.medium.pointSize * root.clockScale).build()
                         color: root.safeSecondary
+                        style: root.mixed ? Text.Outline : Text.Normal
+                        styleColor: root.edge
                     }
                 }
             }
@@ -332,18 +357,24 @@ Item {
                     text: Time.format("MMMM").toUpperCase()
                     font: Tokens.font.clock.size(Tokens.font.title.medium.pointSize * root.clockScale).letterSpacing(4).weight(Font.Bold).build()
                     color: root.safeSecondary
+                    style: root.mixed ? Text.Outline : Text.Normal
+                    styleColor: root.edge
                 }
 
                 StyledText {
                     text: Time.format("dd")
                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * root.clockScale).letterSpacing(2).weight(Font.Medium).build()
                     color: root.safePrimary
+                    style: root.mixed ? Text.Outline : Text.Normal
+                    styleColor: root.edge
                 }
 
                 StyledText {
                     text: Time.format("dddd")
                     font: Tokens.font.clock.size(Tokens.font.body.large.pointSize * root.clockScale).letterSpacing(2).build()
                     color: root.safeSecondary
+                    style: root.mixed ? Text.Outline : Text.Normal
+                    styleColor: root.edge
                 }
             }
         }

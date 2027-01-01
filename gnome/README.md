@@ -56,6 +56,9 @@ becomes GNOME's, too (type `>wallpaper ` in the launcher; scroll, swipe or drag 
 all of them); the setting `follow-wallpaper` turns this off. Type `>scheme` in
 the launcher for other colours.
 
+The settings (Wallpaper & style) can change the wallpaper by themselves, every 5 minutes up to once a
+day. All of them are shown once before one comes again, and damaged ones are left out.
+
 Caelestia can also colour other apps (GTK, Qt, terminals, btop and more) by overwriting their
 theme files. `install` turns that off; `theme.targets` in `~/.config/caelestia/config.json` has
 a switch for each.
@@ -166,6 +169,10 @@ It replaces other extensions on the login screen.
     gnome/scripts/test-special # special workspaces, clipboard history, emoji, light and dark
     gnome/scripts/test-dock    # the dock, GNOME's dialogs, the settings
     gnome/scripts/test-hotplug # plugging in a monitor
+    gnome/scripts/test-clock   # the clock on the desktop, on different wallpapers
+    gnome/scripts/test-slideshow # changing the wallpaper by itself
+    gnome/scripts/test-wifi    # joining networks, with a stand-in for NetworkManager
+    gnome/scripts/test-weather # a network that is not ready at login, and unknown cities
     gnome/scripts/test-lock    # the lock screen, with a fake password
     gnome/scripts/test-login   # colours and the login screen, with a fake GDM
     gnome/scripts/test-session DIR  # only starts such a desktop, for trying things by hand

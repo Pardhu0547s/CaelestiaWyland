@@ -21,7 +21,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 0
 
-        StyledText {
+        Digits {
             Layout.bottomMargin: -(font.pointSize * 0.4)
             Layout.alignment: Qt.AlignHCenter
             text: Time.hourStr
@@ -36,7 +36,7 @@ Item {
             font: Tokens.font.clock.size(28 * 0.9).build()
         }
 
-        StyledText {
+        Digits {
             Layout.topMargin: -(font.pointSize * 0.4)
             Layout.alignment: Qt.AlignHCenter
             text: Time.minuteStr
@@ -58,13 +58,13 @@ Item {
             }
         }
         Loader {
-            Layout.topMargin: -(((item as StyledText)?.font.pointSize ?? 0) * 0.4)
+            Layout.topMargin: -(((item as Digits)?.font.pointSize ?? 0) * 0.4)
             Layout.alignment: Qt.AlignHCenter
             asynchronous: true
             active: Config.dashboard.showClockSeconds
             visible: active
 
-            sourceComponent: StyledText {
+            sourceComponent: Digits {
                 text: Time.format("ss")
                 color: Colours.palette.secondary
                 font: Tokens.font.clock.size(28).weight(Font.DemiBold).build()

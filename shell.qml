@@ -23,6 +23,7 @@ ShellRoot {
         Notifs;
         Players;
         Brightness;
+        Slideshow;
         LibConfig;
         Weather.reload();
 
@@ -47,7 +48,6 @@ ShellRoot {
     Shortcuts {}
     IpcReceiver {}
     BatteryMonitor {}
-    BlurController {}
     GameMode {}
     IdleInhibit {}
     IdleMonitors {}

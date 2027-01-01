@@ -8,8 +8,11 @@ uuid=caelestia-login@caelestia-dots.github.io
 extension=/usr/share/gnome-shell/extensions/$uuid
 theme=/usr/share/gnome-shell/gnome-shell-theme.gresource
 old=/usr/local/share/caelestia-login # used by an earlier version
-settings=/etc/dconf/db/gdm.d/96-caelestia-login
-lock=/etc/dconf/db/gdm.d/locks/96-caelestia-login
+# The app GDM Settings deletes what comes after its own file, 95-gdm-settings. That includes the
+# lock, which the settings also work without.
+settings=/etc/dconf/db/gdm.d/90-caelestia-login
+lock=/etc/dconf/db/gdm.d/locks/90-caelestia-login
+former=(/etc/dconf/db/gdm.d/{,locks/}96-caelestia-login)
 
 if [[ $EUID != 0 ]]; then
     echo "run this with sudo" >&2
@@ -42,6 +45,7 @@ install)
     # own user from winning.
     printf '[org/gnome/shell]\nenabled-extensions=["%s"]\ndisable-user-extensions=false\n' "$uuid" > "$settings"
     printf '/org/gnome/shell/enabled-extensions\n/org/gnome/shell/disable-user-extensions\n' > "$lock"
+    rm -f "${former[@]}"
     if [[ ! -e /etc/dconf/profile/gdm && ! -e /usr/share/dconf/profile/gdm ]]; then
         echo "note: GDM has no dconf profile here, so it will not load the extension" >&2
     fi
@@ -53,7 +57,7 @@ install)
     ;;
 uninstall)
     rm -rf "$extension" "$old"
-    rm -f "$settings" "$lock"
+    rm -f "$settings" "$lock" "${former[@]}"
     dconf update
     echo "Removed. The login screen is as before."
     ;;

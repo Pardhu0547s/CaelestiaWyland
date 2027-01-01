@@ -15,12 +15,6 @@ StyledRect {
     readonly property int padding: Config.bar.clock.background ? Tokens.padding.medium : Tokens.padding.extraSmall
     readonly property var font: Tokens.font.body.builders.small.scale(1.1)
 
-    function fontFor(text: string, metricWidth: int): font {
-        // We don't count seconds for the max width because it changes too often
-        const scale = text === "11" ? 1.15 : Math.min(1.05, Math.max(hourMetrics.width, minMetrics.width) / metricWidth);
-        return root.font.width(scale * 100).letterSpacing(scale).build();
-    }
-
     implicitWidth: Tokens.sizes.bar.innerWidth
     implicitHeight: layout.implicitHeight + root.padding * 2
 
@@ -80,33 +74,19 @@ StyledRect {
             }
         }
 
-        StyledText {
+        Digits {
             Layout.alignment: Qt.AlignHCenter
             text: Time.hourStr
-            font: root.fontFor(text, hourMetrics.width)
+            font: root.font.build()
             color: root.colour
-
-            TextMetrics {
-                id: hourMetrics
-
-                font: root.font.build()
-                text: Time.hourStr
-            }
         }
 
-        StyledText {
+        Digits {
             Layout.topMargin: -parent.spacing - 4
             Layout.alignment: Qt.AlignHCenter
             text: Time.minuteStr
-            font: root.fontFor(text, minMetrics.width)
+            font: root.font.build()
             color: root.colour
-
-            TextMetrics {
-                id: minMetrics
-
-                font: root.font.build()
-                text: Time.minuteStr
-            }
         }
 
         Loader {
@@ -116,17 +96,10 @@ StyledRect {
             active: Config.bar.clock.showSeconds
             visible: active
 
-            sourceComponent: StyledText {
+            sourceComponent: Digits {
                 text: Time.format("ss")
-                font: root.fontFor(text, secMetrics.width)
+                font: root.font.build()
                 color: root.colour
-
-                TextMetrics {
-                    id: secMetrics
-
-                    font: root.font.build()
-                    text: Time.format("ss")
-                }
             }
         }
 

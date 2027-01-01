@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""End-to-end test of the clock on the desktop, which has to be readable on every wallpaper."""
+from testlib import *
+import gi; gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf
+
+def picture(name, colour):
+    """A wallpaper with colour(x, y) for each of its squares."""
+    rows = [b"".join(bytes(colour(x // 80, y // 80)) for x in range(W)) for y in range(H)]
+    file = dir / f"{name}.ppm"; file.write_bytes(b"P6 %d %d 255\n" % (W, H) + b"".join(rows))
+    png = dir / f"{name}.png"; GdkPixbuf.Pixbuf.new_from_file(str(file)).savev(str(png), "png", [], [])
+    return png
+
+def luminance(p):
+    f = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return sum(k * f(v / 255) for k, v in zip((0.2126, 0.7152, 0.0722), p))
+
+def around(name):
+    """The darkest and brightest parts next to the clock's text."""
+    at = screen(f"clock-{name}")
+    found = [luminance(at(x, y)) for x in range(W - 600, W - 60) for y in (H - 172, H - 42)]
+    return [round(min(found), 1), round(max(found), 1)]
+
+def read(name):
+    """The contrast of the minutes with the part of the wallpaper next to them that is closest to
+    their colour, and how colourful the hours are: 0 for black, white and grey."""
+    at = screen(f"clock-{name}")
+    area = lambda x1, x2, y1, y2: sorted((at(x, y) for x in range(x1, x2) for y in range(y1, y2)), key=luminance)
+    behind = [luminance(p) for p in area(W - 256, W - 218, H - 130, H - 75)]
+    text, hours = area(W - 380, W - 265, H - 140, H - 78), area(W - 600, W - 490, H - 140, H - 78)
+    # Strokes fill about half of their area, and are its brightest or darkest pixels
+    bright, dark = luminance(text[len(text) * 9 // 10]), luminance(text[len(text) // 10])
+    ratio = lambda a, b: (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    on_bright = ratio(dark, behind[0]) if dark < behind[0] else 1
+    on_dark = ratio(bright, behind[-1]) if bright > behind[-1] else 1
+    hour = hours[len(hours) // 10] if on_bright > on_dark else hours[len(hours) * 9 // 10]
+    return round(max(on_bright, on_dark), 1), max(hour) - min(hour)
+
+def columns(name):
+    """Each column of the clock with something other than the wallpaper."""
+    at = screen(name)
+    return [any(max(at(x, y)) > 130 for y in range(H - 140, H - 70, 3)) for x in range(W - 600, W - 60)]
+
+plain = lambda *c: lambda x, y: c
+wallpapers = {"white": plain(255, 255, 255), "black": plain(0, 0, 0), "grey": plain(119, 119, 119),
+              "cream": plain(250, 246, 233), "red": plain(208, 16, 16), "blue": plain(118, 181, 252),
+              "checks": lambda x, y: (255, 255, 255) if (x + y) % 2 else (0, 0, 0)}
+session = start()
+try:
+    ready()
+    (dir / "config/caelestia/dock.json").write_text('{"enabled": false}') # The clock makes room for it
+    configure(background={"desktopClock": {"enabled": True}, "visualiser": {"enabled": False}})
+    files = {n: picture(n, c) for n, c in wallpapers.items()}
+    for key_name in ("picture-uri", "picture-uri-dark"): # GNOME's own can have one for each mode
+        out("gsettings", "set", "org.gnome.desktop.background", key_name, files["grey"].as_uri())
+    time.sleep(6) # Until nothing is shown over the clock
+    for mode in ("dark", "light"):
+        ipc("colours", "setMode", mode); time.sleep(1)
+        for name, image in files.items():
+            wallpaper(image); time.sleep(1.5)
+            check(f"{name} is on the screen", lambda: max(abs(a - b) for a, b in zip(
+                screen("shown")(W // 2 + 20, H // 2), wallpapers[name]((W // 2 + 20) // 80, (H // 2) // 80))) < 40)
+            if name == "checks": # No colour suits both, but the wallpaper is left as it is
+                check(f"nothing covers the wallpaper in the {mode} theme", lambda: around(f"{name}-{mode}"), [0, 1])
+                continue
+            last = []
+            check(f"the clock can be read on {name} in the {mode} theme", lambda: (last.append(read(f"{name}-{mode}")), last[-1][0] >= 3.5)[1])
+            print("      contrast", last[-1][0])
+            if name in ("red", "blue"):
+                check("and keeps the wallpaper's colour", lambda: read(f"{name}-{mode}")[1] > 25)
+    scheme = lambda: json.loads((dir / "state/caelestia/scheme.json").read_text())
+    clear = dir / "clear.png"
+    empty = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 64, 64); empty.fill(0); empty.savev(str(clear), "png", [], [])
+    wallpaper(files["red"]); time.sleep(1.5); before = scheme()["colours"]["primary"]
+    wallpaper(clear); time.sleep(1.5)
+    check("a wallpaper without any colour keeps the theme", lambda: [scheme()["name"], scheme()["colours"]["primary"]], ["dynamic", before])
+    wallpaper(files["blue"])
+    check("and the next one changes it again", lambda: scheme()["colours"]["primary"] != before)
+
+    wallpaper(files["black"])
+    times = ["11:11", "08:48", "12:27", "10:00"]
+    qml = dir / "shell/services/Time.qml"; text = qml.read_text()
+    for part, index in (("hourStr", 0), ("minuteStr", 1)):
+        old = f'readonly property string {part}: timeComponents[{index}] ?? ""'
+        assert old in text
+        text = text.replace(old, f'readonly property string {part}: {json.dumps([t.split(":")[index] for t in times])}[Math.floor(clock.seconds / 3) % 4]')
+    qml.write_text(text); time.sleep(8) # It starts again, and says so over the clock
+    found = []
+    for i in range(4):
+        time.sleep(3 - time.time() % 3 + 1)
+        found.append(columns(f"time-{i}"))
+    # Where the minutes end and AM or PM, the line and the date begin
+    ends = lambda c: tuple([x for x in range(300, len(c)) if c[x] != c[x - 1]][-12:])
+    check("nothing moves when the time changes", lambda: len({ends(c) for c in found}), 1)
+    check("and the time did change", lambda: len({tuple(c) for c in found}) > 1)
+finally:
+    finish(session)
+report()

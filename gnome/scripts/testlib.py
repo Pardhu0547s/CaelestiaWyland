@@ -125,6 +125,41 @@ def finish(session):
             except BlockingIOError:
                 time.sleep(0.1)
 
+def ready():
+    """Waits for the shell to put its windows on the monitors, and for the mouse to move freely."""
+    check("shell maps its layers", lambda: js("global.display.list_all_windows()"
+          ".filter(w=>w.get_title()?.startsWith('caelestia-gnome-layer')).length>=6"), timeout=25)
+    js("Main.overview.hide();1"); key(0xffe1)
+    for i in range(20):
+        move(50 + i, 50 + i); time.sleep(0.2)
+        if js("global.get_pointer()[1]") > 40:
+            break
+    time.sleep(1)
+
+def configure(**changes):
+    """Changes sections of the shell's settings."""
+    file = dir / "config/caelestia/shell.json"
+    config = json.loads(file.read_text())
+    for name, values in changes.items():
+        config.setdefault(name, {}).update(values)
+    file.write_text(json.dumps(config))
+
+def wallpaper(file):
+    out(here / "caelestia-gnome", "wallpaper", file)
+
+def screen(name):
+    """A screenshot of the first monitor with one pixel for each of its units: a function of x and y."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+    p, k = GdkPixbuf.Pixbuf.new_from_file(str(dir / f"{name}.png")), float(os.environ.get("SCALE", 1))
+    data, stride, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels()
+    def pixel(x, y):
+        i = int((y + .5) * k) * stride + int((x + .5) * k) * n
+        return tuple(data[i:i + 3])
+    return pixel
+
 def report(expected=None):
     """Fails on errors in the log too, except for those that contain the expected text."""
     errors = [l for l in (dir / "gnome-shell.log").read_text().splitlines()

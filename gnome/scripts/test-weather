@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""End-to-end test of the weather when the network is not ready at login."""
+import http.server, threading
+online, asked = False, []
+searches = lambda: len([p for p in asked if p.startswith("/v1/search")])
+class Server(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        asked.append(self.path)
+        body = "<html>Please sign in to this network</html>"
+        if online and self.path.startswith("/json"):
+            body = '{"status":"success","city":"Testville","lat":1.5,"lon":2.5}'
+        elif online and self.path.startswith("/v1/forecast") and len([p for p in asked if "forecast" in p]) > 1:
+            body = json.dumps({
+                "current": {"weather_code": 0, "temperature_2m": 21.5, "apparent_temperature": 20,
+                            "relative_humidity_2m": 50, "wind_speed_10m": 3, "is_day": 1},
+                "daily": {"time": ["2027-01-01"], "sunrise": ["2027-01-01T06:00"], "sunset": ["2027-01-01T18:00"],
+                          "temperature_2m_max": [25], "temperature_2m_min": [15], "weather_code": [0]},
+                "hourly": {"time": [], "temperature_2m": [], "precipitation_probability": [], "weather_code": []}})
+        elif self.path.startswith("/v1/search"):
+            body = "{}" # what it says about a city that does not exist
+        self.send_response(200); self.end_headers(); self.wfile.write(body.encode())
+    def log_message(self, *args):
+        pass
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+
+from testlib import *
+os.environ["WEATHER"] = f"http://127.0.0.1:{server.server_port}"
+session = start()
+try:
+    ready()
+    now = lambda: ipc("weather", "now")
+    check("a sign-in page is no weather", now, "undefined")
+    check("it asks again", lambda: len([p for p in asked if p.startswith("/json")]) >= 2, timeout=12)
+    online = True
+    # The first forecast gets the sign-in page once more
+    check("once online, the weather appears by itself", now, "Testville 21.5", timeout=50)
+    count = len(asked); time.sleep(12)
+    check("and it stops asking", lambda: len(asked), count)
+    configure(services={"weatherLocation": "Nowhereville"})
+    check("a city that does not exist has no weather", now, "Unknown city undefined")
+    time.sleep(8)
+    check("and is looked up only once", searches, 1)
+finally:
+    finish(session)
+report()

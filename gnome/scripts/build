@@ -64,6 +64,8 @@ grep -q themeMutex "$work/src/quickshell/src/core/iconimageprovider.hpp" ||
     patch -d "$work/src/quickshell" -p1 < "$repo/gnome/patches/quickshell-icon-race.patch"
 grep -q CAELESTIA_GNOME_ENV "$work/src/quickshell/src/core/qmlglobal.cpp" ||
     patch -d "$work/src/quickshell" -p1 < "$repo/gnome/patches/quickshell-app-environment.patch"
+grep -q "keeping the current scheme" "$work/src/lib-src/src/wallpaper/wallpaper.cpp" ||
+    patch -d "$work/src/lib-src" -p1 < "$repo/gnome/patches/lib-keep-scheme.patch"
 
 build quickshell -DDISTRIBUTOR=caelestia-gnome -DCRASH_HANDLER=OFF -DX11=OFF -DI3=OFF \
     -DINSTALL_QML_PREFIX=lib64/qt6/qml
