@@ -6,7 +6,10 @@ use {
         hypr::Desktop,
         layout::{self, Margins, Rect, Spec},
         lock::{LockManager, LockState, Seat},
-        preview::{ExportManager, MappingManager, Previews, Shm, ToplevelManager},
+        preview::{
+            ExportManager, MappingManager, Previews, ScreenCaptureManager, ScreenSourceManager, Shm,
+            ToplevelManager,
+        },
     },
     serde_json::{Value, json},
     std::{
@@ -19,6 +22,8 @@ use {
         object::{ConcreteObject, Object, ObjectCoreApi, ObjectRcUtils},
         protocols::{
             ObjectInterface,
+            ext_image_capture_source_v1::ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
+            ext_image_copy_capture_v1::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
             ext_session_lock_v1::ext_session_lock_manager_v1::ExtSessionLockManagerV1,
             hyprland_focus_grab_v1::{
                 hyprland_focus_grab_manager_v1::{
@@ -273,6 +278,8 @@ impl WlRegistryHandler for Registry {
             m.add_synthetic_global(slf, ObjectInterface::HyprlandToplevelMappingManagerV1, 1);
             m.add_synthetic_global(slf, ObjectInterface::HyprlandToplevelExportManagerV1, 2);
             m.add_synthetic_global(slf, ObjectInterface::ExtSessionLockManagerV1, 1);
+            m.add_synthetic_global(slf, ObjectInterface::ExtOutputImageCaptureSourceManagerV1, 1);
+            m.add_synthetic_global(slf, ObjectInterface::ExtImageCopyCaptureManagerV1, 1);
         }
         if interface == XdgWmBase::INTERFACE && self.ctx.borrow().wm_base.is_none() {
             let base = slf.state().create_object::<XdgWmBase>(version.min(6));
@@ -308,6 +315,16 @@ impl WlRegistryHandler for Registry {
             }
             HyprlandToplevelMappingManagerV1::INTERFACE => {
                 id.downcast::<HyprlandToplevelMappingManagerV1>().set_handler(MappingManager);
+                return;
+            }
+            ExtOutputImageCaptureSourceManagerV1::INTERFACE => {
+                id.downcast::<ExtOutputImageCaptureSourceManagerV1>()
+                    .set_handler(ScreenSourceManager(ctx));
+                return;
+            }
+            ExtImageCopyCaptureManagerV1::INTERFACE => {
+                id.downcast::<ExtImageCopyCaptureManagerV1>()
+                    .set_handler(ScreenCaptureManager(ctx));
                 return;
             }
             HyprlandToplevelExportManagerV1::INTERFACE => {

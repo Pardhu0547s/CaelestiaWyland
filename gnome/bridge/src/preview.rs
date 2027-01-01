@@ -1,5 +1,8 @@
-//! Window previews. Quickshell captures windows with Hyprland's toplevel export protocol;
-//! the extension paints the window, and the pixels are copied into the shell's buffer here.
+//! Pictures of windows and screens. Quickshell captures windows with Hyprland's toplevel export
+//! protocol, and Caelestia's screenshot tool captures screens with ext-image-copy-capture. The
+//! extension paints them, and the pixels are copied into the shell's buffer here.
+//!
+//! Only the shell can use these, as no other program is connected to this proxy.
 
 use {
     crate::{
@@ -18,6 +21,25 @@ use {
     wl_proxy::{
         object::{ObjectCoreApi, ObjectUtils},
         protocols::{
+            ext_image_capture_source_v1::{
+                ext_image_capture_source_v1::{ExtImageCaptureSourceV1, ExtImageCaptureSourceV1Handler},
+                ext_output_image_capture_source_manager_v1::{
+                    ExtOutputImageCaptureSourceManagerV1, ExtOutputImageCaptureSourceManagerV1Handler,
+                },
+            },
+            ext_image_copy_capture_v1::{
+                ext_image_copy_capture_frame_v1::{
+                    ExtImageCopyCaptureFrameV1, ExtImageCopyCaptureFrameV1FailureReason,
+                    ExtImageCopyCaptureFrameV1Handler,
+                },
+                ext_image_copy_capture_manager_v1::{
+                    ExtImageCopyCaptureManagerV1, ExtImageCopyCaptureManagerV1Handler,
+                    ExtImageCopyCaptureManagerV1Options,
+                },
+                ext_image_copy_capture_session_v1::{
+                    ExtImageCopyCaptureSessionV1, ExtImageCopyCaptureSessionV1Handler,
+                },
+            },
             hyprland_toplevel_export_v1::{
                 hyprland_toplevel_export_frame_v1::{
                     HyprlandToplevelExportFrameV1, HyprlandToplevelExportFrameV1Handler,
@@ -37,6 +59,7 @@ use {
             },
             wayland::{
                 wl_buffer::{WlBuffer, WlBufferHandler},
+                wl_output::{WlOutput, WlOutputTransform},
                 wl_shm::{WlShm, WlShmFormat, WlShmHandler},
                 wl_shm_pool::{WlShmPool, WlShmPoolHandler},
             },
@@ -88,10 +111,41 @@ impl Info {
 }
 
 struct Frame {
-    object: Rc<HyprlandToplevelExportFrameV1>,
-    window: u64,
+    object: FrameObject,
     size: (i32, i32),
     copy: Option<Copy>,
+}
+
+enum FrameObject {
+    Window { object: Rc<HyprlandToplevelExportFrameV1>, id: u64 },
+    Screen { object: Rc<ExtImageCopyCaptureFrameV1>, monitor: String },
+}
+
+impl FrameObject {
+    fn ready(&self, (w, h): (i32, i32)) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let (hi, lo) = ((now.as_secs() >> 32) as u32, now.as_secs() as u32);
+        match self {
+            Self::Window { object, .. } => object.send_ready(hi, lo, now.subsec_nanos()),
+            Self::Screen { object, .. } => {
+                object.send_transform(WlOutputTransform::NORMAL);
+                object.send_damage(0, 0, w, h);
+                object.send_presentation_time(hi, lo, now.subsec_nanos());
+                object.send_ready();
+            }
+        }
+    }
+
+    fn failed(&self) {
+        match self {
+            Self::Window { object, .. } => object.send_failed(),
+            Self::Screen { object, .. } => {
+                object.send_failed(ExtImageCopyCaptureFrameV1FailureReason::UNKNOWN)
+            }
+        }
+    }
 }
 
 struct Copy {
@@ -129,6 +183,38 @@ pub struct Captured {
 }
 
 impl Previews {
+    /// Asks the extension for the pixels of a frame, now that there is a place for them.
+    fn copy(&mut self, frame: usize, buffer: Option<&Rc<WlBuffer>>, now: bool) -> Option<Value> {
+        let frame = self.frames.get_mut(&frame)?;
+        let buffer = buffer
+            .and_then(|b| b.try_get_handler_ref::<ShmBuffer>().ok().map(|b| b.clone()))
+            .filter(|b| (b.width, b.height) == frame.size && b.format == WlShmFormat::ARGB8888);
+        let Some(buffer) = buffer else {
+            log::warn!("capture: unusable buffer");
+            frame.object.failed();
+            return None;
+        };
+        self.next_serial += 1;
+        let serial = self.next_serial;
+        let (w, h) = frame.size;
+        let request = match &frame.object {
+            FrameObject::Window { id, .. } => {
+                json!({ "t": "capture", "serial": serial, "id": id, "w": w, "h": h, "now": now })
+            }
+            FrameObject::Screen { monitor, .. } => {
+                json!({ "t": "captureScreen", "serial": serial, "monitor": monitor, "w": w, "h": h })
+            }
+        };
+        frame.copy = Some(Copy { serial, request: request.clone(), buffer });
+        Some(request)
+    }
+
+    /// The shell no longer wants a frame.
+    fn forget(&mut self, frame: usize) -> Option<Value> {
+        let copy = self.frames.remove(&frame)?.copy?;
+        Some(json!({ "t": "captureCancel", "serial": copy.serial }))
+    }
+
     /// Tells the shell about opened, changed and closed windows.
     pub fn sync(&mut self, windows: &[Window]) {
         let Some(manager) = &self.manager else {
@@ -194,16 +280,10 @@ impl Previews {
             buffer.write(&out, w * 4)
         });
         match res {
-            Ok(()) => {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default();
-                let secs = now.as_secs();
-                frame.object.send_ready((secs >> 32) as u32, secs as u32, now.subsec_nanos());
-            }
+            Ok(()) => frame.object.ready(frame.size),
             Err(e) => {
-                log::warn!("window preview failed: {e}");
-                frame.object.send_failed();
+                log::warn!("capture failed: {e}");
+                frame.object.failed();
             }
         }
     }
@@ -349,9 +429,8 @@ impl ExportManager {
         let scale =
             ctx.desktop.monitors.iter().find(|m| m.id == w.monitor).map_or(1.0, |m| m.scale);
         let size = preview_size(w.w, w.h, scale);
-        ctx.previews
-            .frames
-            .insert(key(object), Frame { object: object.clone(), window: w.id, size, copy: None });
+        let target = FrameObject::Window { object: object.clone(), id: w.id };
+        ctx.previews.frames.insert(key(object), Frame { object: target, size, copy: None });
         object.send_buffer(WlShmFormat::ARGB8888, size.0 as u32, size.1 as u32, size.0 as u32 * 4);
         object.send_buffer_done();
     }
@@ -393,32 +472,141 @@ impl HyprlandToplevelExportFrameV1Handler for FrameHandler {
         ignore_damage: i32,
     ) {
         let ctx = &mut *self.0.borrow_mut();
-        let Some(frame) = ctx.previews.frames.get_mut(&key(slf)) else {
-            return;
-        };
-        let buffer = buffer.try_get_handler_ref::<ShmBuffer>().ok().map(|b| b.clone());
-        let Some(buffer) = buffer.filter(|b| {
-            (b.width, b.height) == frame.size && b.format == WlShmFormat::ARGB8888
-        }) else {
-            log::warn!("window preview: unusable buffer");
-            slf.send_failed();
-            return;
-        };
-        ctx.previews.next_serial += 1;
-        let serial = ctx.previews.next_serial;
-        let request = json!({
-            "t": "capture", "serial": serial, "id": frame.window,
-            "w": frame.size.0, "h": frame.size.1, "now": ignore_damage != 0,
-        });
-        ctx.outbox.push(request.clone());
-        frame.copy = Some(Copy { serial, request, buffer });
+        let request = ctx.previews.copy(key(slf), Some(buffer), ignore_damage != 0);
+        ctx.outbox.extend(request);
     }
 
     fn handle_destroy(&mut self, slf: &Rc<HyprlandToplevelExportFrameV1>) {
         let ctx = &mut *self.0.borrow_mut();
-        if let Some(copy) = ctx.previews.frames.remove(&key(slf)).and_then(|f| f.copy) {
-            ctx.outbox.push(json!({ "t": "captureCancel", "serial": copy.serial }));
+        let cancel = ctx.previews.forget(key(slf));
+        ctx.outbox.extend(cancel);
+        slf.delete_id();
+    }
+}
+
+// --- Capture of screens ---
+
+pub struct ScreenSourceManager(pub Ctx);
+
+impl ExtOutputImageCaptureSourceManagerV1Handler for ScreenSourceManager {
+    fn handle_create_source(
+        &mut self,
+        _: &Rc<ExtOutputImageCaptureSourceManagerV1>,
+        source: &Rc<ExtImageCaptureSourceV1>,
+        output: &Rc<WlOutput>,
+    ) {
+        source.set_handler(ScreenSource(self.0.borrow().output_name(output)));
+    }
+
+    fn handle_destroy(&mut self, slf: &Rc<ExtOutputImageCaptureSourceManagerV1>) {
+        slf.delete_id();
+    }
+}
+
+struct ScreenSource(Option<String>);
+
+impl ExtImageCaptureSourceV1Handler for ScreenSource {
+    fn handle_destroy(&mut self, slf: &Rc<ExtImageCaptureSourceV1>) {
+        slf.delete_id();
+    }
+}
+
+pub struct ScreenCaptureManager(pub Ctx);
+
+impl ExtImageCopyCaptureManagerV1Handler for ScreenCaptureManager {
+    fn handle_create_session(
+        &mut self,
+        _: &Rc<ExtImageCopyCaptureManagerV1>,
+        session: &Rc<ExtImageCopyCaptureSessionV1>,
+        source: &Rc<ExtImageCaptureSourceV1>,
+        _: ExtImageCopyCaptureManagerV1Options,
+    ) {
+        let name = source.try_get_handler_ref::<ScreenSource>().ok().and_then(|s| s.0.clone());
+        let ctx = self.0.borrow();
+        let monitor = ctx.desktop.monitors.iter().find(|m| Some(&m.name) == name.as_ref());
+        let target = monitor.map(|m| {
+            let px = |n: i32| (n as f64 * m.scale).round() as i32;
+            (m.name.clone(), (px(m.w), px(m.h)))
+        });
+        session.set_handler(ScreenSession { ctx: self.0.clone(), target: target.clone() });
+        let Some((_, (w, h))) = target else {
+            session.send_stopped();
+            return;
+        };
+        session.send_buffer_size(w as u32, h as u32);
+        session.send_shm_format(WlShmFormat::ARGB8888);
+        session.send_done();
+    }
+
+    fn handle_destroy(&mut self, slf: &Rc<ExtImageCopyCaptureManagerV1>) {
+        slf.delete_id();
+    }
+}
+
+struct ScreenSession {
+    ctx: Ctx,
+    target: Option<(String, (i32, i32))>,
+}
+
+impl ExtImageCopyCaptureSessionV1Handler for ScreenSession {
+    fn handle_create_frame(
+        &mut self,
+        _: &Rc<ExtImageCopyCaptureSessionV1>,
+        frame: &Rc<ExtImageCopyCaptureFrameV1>,
+    ) {
+        frame.set_handler(ScreenFrame { ctx: self.ctx.clone(), buffer: None });
+        let Some((monitor, size)) = self.target.clone() else {
+            return; // fails once it is captured
+        };
+        let object = FrameObject::Screen { object: frame.clone(), monitor };
+        let frames = &mut self.ctx.borrow_mut().previews.frames;
+        frames.insert(key(frame), Frame { object, size, copy: None });
+    }
+
+    fn handle_destroy(&mut self, slf: &Rc<ExtImageCopyCaptureSessionV1>) {
+        slf.delete_id();
+    }
+}
+
+struct ScreenFrame {
+    ctx: Ctx,
+    buffer: Option<Rc<WlBuffer>>,
+}
+
+impl ExtImageCopyCaptureFrameV1Handler for ScreenFrame {
+    fn handle_attach_buffer(
+        &mut self,
+        _: &Rc<ExtImageCopyCaptureFrameV1>,
+        buffer: &Rc<WlBuffer>,
+    ) {
+        self.buffer = Some(buffer.clone());
+    }
+
+    /// Every picture is complete, so it does not matter what the shell still has.
+    fn handle_damage_buffer(
+        &mut self,
+        _: &Rc<ExtImageCopyCaptureFrameV1>,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+    ) {
+    }
+
+    fn handle_capture(&mut self, slf: &Rc<ExtImageCopyCaptureFrameV1>) {
+        let ctx = &mut *self.ctx.borrow_mut();
+        if !ctx.previews.frames.contains_key(&key(slf)) {
+            slf.send_failed(ExtImageCopyCaptureFrameV1FailureReason::STOPPED);
+            return;
         }
+        let request = ctx.previews.copy(key(slf), self.buffer.as_ref(), true);
+        ctx.outbox.extend(request);
+    }
+
+    fn handle_destroy(&mut self, slf: &Rc<ExtImageCopyCaptureFrameV1>) {
+        let ctx = &mut *self.ctx.borrow_mut();
+        let cancel = ctx.previews.forget(key(slf));
+        ctx.outbox.extend(cancel);
         slf.delete_id();
     }
 }

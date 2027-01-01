@@ -91,6 +91,8 @@ enum FromExtension {
     Shortcut { name: String, pressed: bool },
     GrabCleared,
     Captured(preview::Captured),
+    /// Arguments for `caelestia`. The extension does not know where that is.
+    Run { args: Vec<String> },
     Locked,
     Unlocked {
         #[serde(default)]
@@ -416,6 +418,17 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
                 }
                 FromExtension::Captured(reply) => {
                     ctx.borrow_mut().previews.captured(reply, &runtime_dir()?);
+                }
+                FromExtension::Run { args } => {
+                    let started = Command::new("caelestia")
+                        .args(&args)
+                        .env("HYPRLAND_INSTANCE_SIGNATURE", &ipc.signature)
+                        .stdin(std::process::Stdio::null())
+                        .spawn();
+                    match started {
+                        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+                        Err(e) => log::warn!("could not run caelestia {args:?}: {e}"),
+                    }
                 }
                 FromExtension::Locked => ctx.borrow_mut().shield_up(),
                 FromExtension::Unlocked { refused } => ctx.borrow_mut().shield_down(refused),

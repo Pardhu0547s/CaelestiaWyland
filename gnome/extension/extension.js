@@ -15,6 +15,7 @@ import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import {ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
+import {PickPixel} from 'resource:///org/gnome/shell/ui/screenshot.js';
 
 import {LockScreen} from './lock.js';
 import {Notifications} from './notifications.js';
@@ -25,6 +26,8 @@ const NOTIFICATIONS_HELPER = 'org.gnome.Shell.Notifications';
 const KEYBINDINGS = [
     'launcher', 'showall', 'dashboard', 'sidebar', 'utilities', 'session', 'nexus',
 ];
+// GNOME has a shortcut named "screenshot" itself, and names are shared.
+const TOOLS = ['take-screenshot', 'annotate', 'pick-colour'];
 const BACKGROUND_NAMESPACE = 'caelestia-background';
 const WALLPAPER_DELAY_MS = 500;
 // Windows reach this far below Caelestia's frame, whose soft edge would show the wallpaper.
@@ -39,8 +42,10 @@ const STOP_BUTTONS = ['screenRecording', 'screenSharing'];
 const STOP_BUTTONS_MARGIN = 12;
 const STATE_INTERVAL_MS = 40;
 const PREVIEW_INTERVAL_MS = 100;
+const TOOL_DELAY_MS = 500;
 
 Gio._promisify(Shell.Screenshot, 'composite_to_stream');
+Gio._promisify(Shell.Screenshot.prototype, 'screenshot_stage_to_content');
 Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
 
 /** Gives the wallpaper the same rounded corners as GNOME's own in the overview. */
@@ -270,6 +275,10 @@ export default class CaelestiaExtension extends Extension {
             Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
                 Shell.ActionMode.NORMAL, () => this._shortcut(name));
         }
+        for (const name of TOOLS) {
+            Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+                Shell.ActionMode.NORMAL, () => this._tool(name));
+        }
         if (this._settings.get_boolean('super-opens-launcher')) {
             this._overlayKeyId = global.display.connect('overlay-key', () => {
                 if (this._lock.shielded)
@@ -300,7 +309,7 @@ export default class CaelestiaExtension extends Extension {
     }
 
     _onDisconnected() {
-        for (const name of KEYBINDINGS)
+        for (const name of [...KEYBINDINGS, ...TOOLS])
             Main.wm.removeKeybinding(name);
         if (this._overlayKeyId)
             global.display.disconnect(this._overlayKeyId);
@@ -322,6 +331,9 @@ export default class CaelestiaExtension extends Extension {
                 new GLib.Variant('(su)', [NOTIFICATIONS_HELPER, 0]),
                 null, Gio.DBusCallFlags.NONE, -1, null, null);
         }
+        if (this._toolSource)
+            GLib.source_remove(this._toolSource);
+        this._toolSource = 0;
         for (const capture of this._captures.values())
             this._dropCapture(capture);
         for (const {actor} of this._captured.values())
@@ -470,6 +482,25 @@ export default class CaelestiaExtension extends Extension {
             break;
         case 'capture':
             this._queueCapture(message);
+            break;
+        case 'captureScreen':
+            this._captureScreen(message).catch(e => {
+                console.warn(`caelestia-gnome: could not capture the screen: ${e.message}`);
+                this._server?.send({t: 'captured', serial: message.serial});
+            });
+            break;
+        case 'clipboard':
+            this._copyFile(message.file, message.mime);
+            break;
+        case 'tool':
+            // From the launcher, which has to close first.
+            if (this._toolSource)
+                GLib.source_remove(this._toolSource);
+            this._toolSource = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOL_DELAY_MS, () => {
+                this._toolSource = 0;
+                this._tool(message.name);
+                return GLib.SOURCE_REMOVE;
+            });
             break;
         case 'captureCancel': {
             const capture = this._captures.get(message.serial);
@@ -899,6 +930,34 @@ export default class CaelestiaExtension extends Extension {
         // Scale down on the GPU, and leave out the shadow around the frame.
         const frame = window.get_frame_rect();
         const buffer = window.get_buffer_rect();
+        const pixbuf = await this._readPixels(texture, w, h, [
+            (frame.x - buffer.x) / buffer.width,
+            (frame.y - buffer.y) / buffer.height,
+            (frame.x - buffer.x + frame.width) / buffer.width,
+            (frame.y - buffer.y + frame.height) / buffer.height,
+        ]);
+        if (!this._captures.has(serial))
+            return;
+        await this._sendPixels(serial, pixbuf);
+        this._captures?.delete(serial);
+    }
+
+    /** A picture of one monitor, without the pointer. */
+    async _captureScreen({serial, monitor, w, h}) {
+        const {x, y, w: width, h: height} =
+            this._monitorState().find(m => m.name === monitor) ?? {};
+        if (!width || Main.sessionMode.isLocked)
+            throw new Error(width ? 'the session is locked' : `there is no monitor ${monitor}`);
+        const [content] = await new Shell.Screenshot().screenshot_stage_to_content();
+        const stage = global.stage;
+        await this._sendPixels(serial, await this._readPixels(content.get_texture(), w, h, [
+            x / stage.width, y / stage.height,
+            (x + width) / stage.width, (y + height) / stage.height,
+        ]));
+    }
+
+    /** Draws a part of the texture, in fractions of its size, as w by h pixels. */
+    _readPixels(texture, w, h, part) {
         const context = global.stage.context.get_backend().get_cogl_context();
         const small = Cogl.Texture2D.new_with_size(context, w, h);
         const target = Cogl.Offscreen.new_with_texture(small);
@@ -909,26 +968,78 @@ export default class CaelestiaExtension extends Extension {
         pipeline.set_layer_texture(0, texture);
         pipeline.set_layer_filters(0,
             Cogl.PipelineFilter.LINEAR_MIPMAP_LINEAR, Cogl.PipelineFilter.LINEAR);
-        target.draw_textured_rectangle(pipeline, 0, 0, w, h,
-            (frame.x - buffer.x) / buffer.width,
-            (frame.y - buffer.y) / buffer.height,
-            (frame.x - buffer.x + frame.width) / buffer.width,
-            (frame.y - buffer.y + frame.height) / buffer.height);
+        target.draw_textured_rectangle(pipeline, 0, 0, w, h, ...part);
         target.flush(); // Reading the texture does not wait for pending drawing.
 
-        const pixbuf = await Shell.Screenshot.composite_to_stream(small, 0, 0, w, h, 1,
+        return Shell.Screenshot.composite_to_stream(small, 0, 0, w, h, 1,
             null, 0, 0, 1, Gio.MemoryOutputStream.new_resizable());
-        if (!this._captures.has(serial))
-            return;
+    }
+
+    async _sendPixels(serial, pixbuf) {
         const file = Gio.File.new_for_path(GLib.build_filenamev(
             [GLib.get_user_runtime_dir(), `caelestia-gnome-preview-${serial}`]));
         await file.replace_contents_bytes_async(pixbuf.read_pixel_bytes(), null, false,
             Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null);
         // The bridge removes the file, even if the shell no longer wants the frame.
-        this._captures?.delete(serial);
         this._server?.send({
             t: 'captured', serial, channels: pixbuf.n_channels, stride: pixbuf.rowstride,
         });
+    }
+
+    // --- Screenshots and colours ---
+
+    _tool(name) {
+        if (this._lock?.shielded)
+            return;
+        if (name === 'pick-colour') {
+            this._pickColour().catch(e =>
+                console.warn(`caelestia-gnome: no colour picked: ${e.message}`));
+        } else if (TOOLS.includes(name)) {
+            this._run('screenshot', ...name === 'annotate' ? ['--annotate'] : []);
+        }
+    }
+
+    _run(...args) {
+        this._server?.send({t: 'run', args});
+    }
+
+    /** For gnome/scripts/wl-copy, which waits for the file to go away. */
+    _copyFile(number, mime) {
+        const file = Gio.File.new_for_path(GLib.build_filenamev(
+            [GLib.get_user_runtime_dir(), `caelestia-gnome-clipboard-${number}`]));
+        file.load_bytes_async(null, (_file, result) => {
+            try {
+                const [bytes] = file.load_bytes_finish(result);
+                const clipboard = St.Clipboard.get_default();
+                if (mime.startsWith('text/plain')) {
+                    clipboard.set_text(St.ClipboardType.CLIPBOARD,
+                        new TextDecoder().decode(bytes.toArray()));
+                } else {
+                    clipboard.set_content(St.ClipboardType.CLIPBOARD, mime, bytes);
+                }
+                file.delete(null);
+            } catch (e) {
+                console.warn(`caelestia-gnome: could not copy: ${e.message}`);
+            }
+        });
+    }
+
+    /** Copies the colour of the pixel that is clicked. */
+    async _pickColour() {
+        if (this._picking)
+            return;
+        this._picking = true;
+        try {
+            const colour = await new PickPixel(new Shell.Screenshot()).pickAsync();
+            if (!colour)
+                return; // Escape
+            const hex = `#${[colour.red, colour.green, colour.blue]
+                .map(n => n.toString(16).padStart(2, '0')).join('')}`;
+            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, hex);
+            this._run('shell', 'toaster', 'success', 'Colour copied', hex, 'colorize');
+        } finally {
+            this._picking = false;
+        }
     }
 
     // --- Keyboard focus ---

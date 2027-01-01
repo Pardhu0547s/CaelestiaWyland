@@ -57,6 +57,18 @@
       <default><![CDATA[['<Super><Alt>x']]]></default>
       <summary>Toggle the session menu</summary>
     </key>
+    <key name="take-screenshot" type="as">
+      <default><![CDATA[['<Super><Shift>s']]]></default>
+      <summary>Take a screenshot of an area or a window with Caelestia's tool</summary>
+    </key>
+    <key name="annotate" type="as">
+      <default><![CDATA[['<Super><Shift>a']]]></default>
+      <summary>The same, and draw on it before it is saved or copied</summary>
+    </key>
+    <key name="pick-colour" type="as">
+      <default><![CDATA[['<Super><Shift>c']]]></default>
+      <summary>Copy the colour of the pixel that is clicked</summary>
+    </key>
     <key name="nexus" type="as">
       <default><![CDATA[['<Super><Alt>n']]]></default>
       <summary>Open the Caelestia settings</summary>

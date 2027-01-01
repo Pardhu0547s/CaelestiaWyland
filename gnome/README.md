@@ -31,6 +31,9 @@ Stopping `caelestia-gnome` brings the normal GNOME panel, OSD and notifications 
 | Super (tap) | Launcher |
 | Super+K | Launcher, dashboard and OSD |
 | Super+Alt+D / S / U / X / N | Dashboard / sidebar / utilities / session / settings |
+| Super+Shift+S | Screenshot of an area or a window, saved and copied |
+| Super+Shift+A | The same, and draw on it first |
+| Super+Shift+C | Copy the colour of a pixel |
 
 The screen recorder in the utilities uses GNOME's own recorder, and saves to `Videos/Recordings`.
 Recording sound takes more processor time, and pausing needs `ffmpeg`.
@@ -75,6 +78,13 @@ A button that has no menu of GNOME's kind is shown, but does nothing.
 Caelestia shows all of them, also those that GNOME and its apps send to GNOME Shell only. The
 setting `replace-notifications` turns this off.
 
+## Screenshots
+
+Caelestia's screenshot tool saves to `Pictures/Screenshots`; the launcher has it too (`>`).
+The idea and the colour picker come from the [Ubuntu version](../gnome-ubuntu). Only Caelestia
+itself can read the screen through the bridge. As on Hyprland, though, its own socket takes
+requests for screenshots from your other programs, without GNOME's prompt for permission.
+
 ## Lock screen
 
 The picture is `~/.face`. If you have none, it becomes a link to the one from GNOME's settings.
@@ -102,7 +112,6 @@ It replaces other extensions on the login screen.
 
 ## Not available on GNOME
 
-- Caelestia's screenshot tool, annotation and colour picking (use Print).
 - Caelestia's idle actions. GNOME's settings decide when to blank, lock and suspend; "Keep awake"
   works with them.
 - Special workspaces, and compositor styling such as blur and game mode.
@@ -113,6 +122,7 @@ It replaces other extensions on the login screen.
     gnome/scripts/test-run     # headless GNOME; does not touch your session
     gnome/scripts/test-wallpaper
     gnome/scripts/test-record  # screen recording and notifications
+    gnome/scripts/test-screenshot  # screenshots, drawing on them, colour picker
     gnome/scripts/test-hotplug # plugging in a monitor
     gnome/scripts/test-lock    # the lock screen, with a fake password
     gnome/scripts/test-login   # colours and the login screen, with a fake GDM

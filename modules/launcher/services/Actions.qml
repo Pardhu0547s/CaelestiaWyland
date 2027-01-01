@@ -17,6 +17,28 @@ Searcher {
         return search.slice(GlobalConfig.launcher.actionPrefix.length);
     }
 
+    // What this port adds. GNOME has to start these, see `gnome.tool` in the bridge
+    readonly property list<var> gnomeActions: [
+        {
+            name: "Screenshot",
+            icon: "screenshot_region",
+            description: "Capture an area or a window",
+            command: ["gnome", "take-screenshot"]
+        },
+        {
+            name: "Annotate",
+            icon: "draw",
+            description: "Capture an area or a window and draw on it",
+            command: ["gnome", "annotate"]
+        },
+        {
+            name: "Pick colour",
+            icon: "colorize",
+            description: "Copy the colour of a pixel",
+            command: ["gnome", "pick-colour"]
+        }
+    ]
+
     list: variants.instances
     useFuzzy: GlobalConfig.launcher.useFuzzy.actions
 
@@ -25,7 +47,7 @@ Searcher {
 
         model: {
             const enableDangerous = GlobalConfig.launcher.enableDangerousActions;
-            return GlobalConfig.launcher.actions.values.filter(a => a.enabled && (enableDangerous || !a.dangerous));
+            return [...GlobalConfig.launcher.actions.values.filter(a => a.enabled && (enableDangerous || !a.dangerous)), ...root.gnomeActions];
         }
 
         Action {}
@@ -49,6 +71,9 @@ Searcher {
             } else if (command[0] === "setMode" && command.length > 1) {
                 list.screenState.launcher = false;
                 Colours.setMode(command[1] === "light" ? ColoursImpl.Light : ColoursImpl.Dark);
+            } else if (command[0] === "gnome" && command.length > 1) {
+                list.screenState.launcher = false;
+                Hypr.dispatch(`gnome.tool("${command[1]}")`);
             } else if (command[0] === "ipc" && command.length > 2) {
                 list.screenState.launcher = false;
                 InternalIpc.call(command[1], command[2], command.slice(3));

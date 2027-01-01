@@ -389,6 +389,13 @@ impl Desktop {
             "hl.dsp.window.kill" | "hl.dsp.window.close" => {
                 json!({ "t": "close", "id": window()? })
             }
+            // What GNOME itself has to start: "take-screenshot", "annotate" or "pick-colour"
+            "gnome.tool" => json!({ "t": "tool", "name": args.get("")? }),
+            // See gnome/scripts/wl-copy
+            "gnome.clipboard" => {
+                let (file, mime) = args.get("")?.split_once(' ')?;
+                json!({ "t": "clipboard", "file": file.parse::<u32>().ok()?, "mime": mime })
+            }
             "gnome.panel.open" => json!({ "t": "panelOpen", "id": args.get("")? }),
             "hl.dsp.global" => return Some(Action::Shortcut(args.get("")?.clone())),
             _ => return None,
@@ -494,6 +501,11 @@ mod tests {
             run(r#"gnome.panel.open("a@b.c")"#),
             ext(json!({"t":"panelOpen","id":"a@b.c"}))
         );
+        assert_eq!(
+            run(r#"gnome.clipboard("12 image/png")"#),
+            ext(json!({"t":"clipboard","file":12,"mime":"image/png"}))
+        );
+        assert!(run(r#"gnome.clipboard("../12 image/png")"#).is_empty());
         assert!(d.request("dispatch garbage(").0.starts_with("not supported"));
     }
 

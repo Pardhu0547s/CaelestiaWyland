@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""The part of Caelestia's command line tool that the shell itself calls: its screen recorder.
+"""The parts of Caelestia's command line tool that the shell and this port need.
 
 usage: caelestia record start screen|region [--sound]
        caelestia record toggle-pause | stop
+       caelestia screenshot [--annotate]
+       caelestia shell TARGET FUNCTION [ARGUMENT..]
 
-The original needs gpu-screen-recorder. This one uses GNOME's own recorder, and describes the
+The original recorder needs gpu-screen-recorder. This one uses GNOME's own recorder, and describes the
 recording in the same file, which is what the shell watches."""
 import json, os, pathlib, shutil, signal, socket, subprocess, sys, time
 import gi
@@ -16,9 +18,9 @@ state_file = runtime / "record.json"
 now = lambda: time.time_ns() // 1_000_000
 
 
-def notify(title, body=""):
+def notify(title, body="", app="Screen recorder", icon="media-record-symbolic"):
     print(f"{title}. {body}".strip(), file=sys.stderr)
-    subprocess.run(["notify-send", "--app-name=Screen recorder", "--icon=media-record-symbolic", title, body], check=False)
+    subprocess.run(["notify-send", f"--app-name={app}", f"--icon={icon}", title, body], check=False)
 
 
 def start_ticks(pid):
@@ -44,12 +46,16 @@ def save(state):
     part.replace(state_file)
 
 
-def pick_region():
-    """Asks the running shell, whose overlay this is. None means cancelled."""
+def ask_shell(**request):
     with socket.socket(socket.AF_UNIX) as s:
         s.connect(str(runtime / "shell.sock"))
-        s.sendall(b'{"method":"pickRegion"}\n')
-        answer = json.loads(s.makefile().readline() or "{}")
+        s.sendall(json.dumps(request).encode() + b"\n")
+        return json.loads(s.makefile().readline() or "{}")
+
+
+def pick_region():
+    """Asks the running shell, whose overlay this is. None means cancelled."""
+    answer = ask_shell(method="pickRegion")
     time.sleep(0.6)  # the overlay fades out
     if answer.get("error") == "cancelled":
         return None
@@ -235,7 +241,35 @@ def stop():
     sys.exit("the recorder did not stop")
 
 
+def screenshot(annotate):
+    """The shell's overlay does the work. What it saved is only in its cache."""
+    say = lambda title, body="", icon="camera-photo-symbolic": notify(title, body, "Screenshot", icon)
+    try:
+        answer = ask_shell(method="screenshot", annotate=annotate)
+        if answer.get("error") == "cancelled":
+            return
+        if "file" not in answer:
+            raise RuntimeError(f"the shell answered {answer}")
+        if answer.get("copied"):
+            return say("Screenshot copied", icon=answer["file"])
+        pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or str(pathlib.Path.home() / "Pictures")
+        target = pathlib.Path(pictures) / "Screenshots" / time.strftime("Screenshot_%Y%m%d_%H-%M-%S.png")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(answer["file"], target)
+        with open(target, "rb") as picture:
+            copied = subprocess.run(["wl-copy", "--type", "image/png"], stdin=picture, stdout=subprocess.DEVNULL).returncode == 0
+        say("Screenshot saved and copied" if copied else "Screenshot saved", str(target), str(target))
+    except Exception as e:
+        say("Could not take a screenshot", str(e))
+        sys.exit(1)
+
+
 match sys.argv[1:]:
+    case ["screenshot", *args] if args in ([], ["--annotate"]):
+        screenshot(bool(args))
+    case ["shell", *args] if args:
+        script = pathlib.Path(__file__).resolve().parent / "caelestia-gnome"
+        os.execv(script, [str(script), "ipc", "call", *args])
     case ["record", "start", *args]:
         start(args)
     case ["record", "stop"]:
