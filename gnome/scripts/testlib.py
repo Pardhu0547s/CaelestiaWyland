@@ -116,6 +116,14 @@ def start():
 def finish(session):
     os.killpg(session.pid, signal.SIGTERM)
     session.wait()
+    # GNOME Shell may outlive that a little, and the next session needs its socket.
+    import fcntl
+    with open(dir / "run/wayland-test.lock", "w") as lock:
+        for _ in range(100):
+            try:
+                return fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                time.sleep(0.1)
 
 def report(expected=None):
     """Fails on errors in the log too, except for those that contain the expected text."""

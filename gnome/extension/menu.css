@@ -1,0 +1,27 @@
+/* Menus that open from Caelestia's bar. A name between at signs stands for a colour of the scheme. */
+.caelestia-menu { color: @onSurface@; }
+.caelestia-menu .popup-menu-content { background-color: @surface@; border: 1px solid @surfaceContainerHigh@; border-radius: 24px; padding: 8px; }
+.caelestia-menu .popup-menu-item { color: @onSurface@; border-radius: 16px; }
+.caelestia-menu .popup-menu-item:hover, .caelestia-menu .popup-menu-item:selected, .caelestia-menu .popup-menu-item:checked, .caelestia-menu .popup-menu-item:focus { color: @onSurface@; background-color: @surfaceContainerHigh@; }
+.caelestia-menu .popup-menu-item:active, .caelestia-menu .popup-menu-item:active:hover, .caelestia-menu .popup-menu-item:active:focus { color: @onSurface@; background-color: @surfaceContainerHighest@; }
+.caelestia-menu .popup-menu-item:checked { border-radius: 16px 16px 0 0 !important; }
+.caelestia-menu .popup-menu-item:insensitive, .caelestia-menu .popup-inactive-menu-item:insensitive { color: @onSurfaceVariant@; }
+.caelestia-menu .popup-sub-menu { background-color: @surfaceContainer@; border-radius: 0 0 16px 16px; }
+.caelestia-menu .popup-sub-menu .popup-menu-item { color: @onSurface@; border-radius: 0; }
+.caelestia-menu .popup-sub-menu .popup-menu-item:last-child { border-radius: 0 0 16px 16px; }
+.caelestia-menu .popup-separator-menu-item .popup-separator-menu-item-separator { background-color: @outlineVariant@; }
+
+.caelestia-menu .toggle-switch, .caelestia-menu .toggle-switch:hover { background: @surfaceContainerHighest@; color: @onSurfaceVariant@; }
+.caelestia-menu .toggle-switch .handle { background: @outline@; box-shadow: none; }
+.caelestia-menu .toggle-switch:checked, .caelestia-menu .toggle-switch:checked:hover { background: @primary@; background-color: @primary@; color: @onPrimary@; }
+.caelestia-menu .toggle-switch:checked .handle { background: @onPrimary@; }
+
+.caelestia-menu .button { background-color: @secondaryContainer@; color: @onSecondaryContainer@; border-color: transparent; }
+.caelestia-menu .button:hover, .caelestia-menu .button:focus { background-color: @primary@; color: @onPrimary@; }
+.caelestia-menu .button:active { background-color: @primaryContainer@; color: @onPrimaryContainer@; }
+.caelestia-menu .button:insensitive { background-color: @surfaceContainer@; color: @outline@; }
+.caelestia-menu StEntry { background-color: @surfaceContainerHigh@; color: @onSurface@; border-color: transparent; }
+.caelestia-menu StEntry:focus { box-shadow: inset 0 0 0 2px @primary@; }
+.caelestia-menu .slider { -barlevel-background-color: @surfaceContainerHighest@; -barlevel-active-background-color: @primary@; color: @primary@; }
+.caelestia-menu .check-box:checked StIcon, .caelestia-menu .check-box:checked:hover StIcon { background-color: @primary@; color: @onPrimary@; }
+.caelestia-menu StScrollBar > .vhandle { background-color: @outline@; }

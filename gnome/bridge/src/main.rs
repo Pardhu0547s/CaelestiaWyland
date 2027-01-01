@@ -238,9 +238,11 @@ impl HyprSockets {
         }
     }
 
-    fn accept_listeners(&mut self) {
-        while let Ok((sock, _)) = self.events.accept() {
-            if sock.set_nonblocking(true).is_ok() {
+    /// The greeting tells a listener what may have changed after it asked, but before it
+    /// connected: the shell does both while its bar appears, which hides GNOME's panel.
+    fn accept_listeners(&mut self, greeting: &str) {
+        while let Ok((mut sock, _)) = self.events.accept() {
+            if sock.set_nonblocking(true).is_ok() && writeln!(sock, "{greeting}").is_ok() {
                 self.listeners.push(sock);
             }
         }
@@ -436,7 +438,7 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
             let child = spawn(args, fd, &ipc.signature)?;
             wl = Some((state, child));
         }
-        ipc.accept_listeners();
+        ipc.accept_listeners(&ctx.borrow().desktop.panel_event());
         ipc.accept_requests(&ctx);
         if let Some((state, child)) = &mut wl
             && state.is_not_destroyed()
