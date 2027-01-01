@@ -94,7 +94,8 @@
             "enabled": true
         },
         "visualiser": {
-            "enabled": true
+            "enabled": true,
+            "centerGap": 0
         }
     }
 }

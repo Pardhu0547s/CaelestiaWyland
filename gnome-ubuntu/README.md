@@ -148,7 +148,8 @@ sudo ./gnome-ubuntu/install-login-screen.sh
 ```
 
 This gives the login screen the same look, with your current colours. GDM still checks the password. Add
-`--uninstall` to undo it. It has only been tested with a stand-in for GDM. If you are ever stuck there, press
+`--uninstall` to undo it. If Fluid Glass is set up on the login screen, it is turned off there, as its settings
+would win; `--uninstall` brings it back. It has only been tested with a stand-in for GDM. If you are ever stuck there, press
 Ctrl+Alt+F3, log in and run it with `--uninstall`.
 
 ## Tests
