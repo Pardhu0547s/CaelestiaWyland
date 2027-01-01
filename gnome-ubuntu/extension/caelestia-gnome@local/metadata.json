@@ -1,0 +1,8 @@
+{
+    "uuid": "caelestia-gnome@local",
+    "name": "Caelestia for GNOME",
+    "description": "Runs the Caelestia shell on GNOME Wayland through caelestia-gnome-bridge",
+    "shell-version": ["51"],
+    "session-modes": ["user", "unlock-dialog"],
+    "url": "https://github.com/caelestia-dots/shell"
+}

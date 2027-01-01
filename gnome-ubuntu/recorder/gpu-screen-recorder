@@ -1,0 +1,216 @@
+#!/usr/bin/gjs -m
+// Stands in for gpu-screen-recorder, which cannot record a GNOME session without asking each
+// time. Takes the options Caelestia uses and records through GNOME Shell itself.
+//   -w MONITOR|screen|region  -region WxH+X+Y  -f FPS  -a DEVICE  -o FILE
+// SIGINT or SIGTERM ends the recording, SIGUSR2 pauses and resumes it.
+
+import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
+import Gst from 'gi://Gst?version=1.0';
+import GLibUnix from 'gi://GLibUnix';
+import System from 'system';
+
+const SIGINT = 2, SIGUSR2 = 12, SIGTERM = 15;
+const BUS = 'org.gnome.Mutter.ScreenCast';
+const START_TIMEOUT_MS = 5000;
+const STOP_TIMEOUT_MS = 8000;
+// The first one that works is used
+const ENCODERS = [
+    ['vah264enc', 'rate-control=cqp qpi=22 qpp=24 qpb=26'],
+    ['vah264lpenc', 'rate-control=cqp qpi=22 qpp=24 qpb=26'],
+    ['x264enc', 'tune=zerolatency speed-preset=superfast pass=quant quantizer=22 key-int-max=120'],
+    ['openh264enc', 'complexity=low rate-control=quality bitrate=12000000'],
+];
+const AAC = ['fdkaacenc', 'avenc_aac', 'voaacenc'];
+
+const loop = new GLib.MainLoop(null, false);
+let status = 0, pipeline = null, playing = false, ending = false;
+let pausedAt = 0, pausedFor = 0; // in microseconds
+
+function fail(message) {
+    printerr(`gpu-screen-recorder (Caelestia on GNOME): ${message}`);
+    status = 1;
+    loop.quit();
+}
+
+function parse(args) {
+    const options = {window: 'screen', region: null, fps: 60, audio: null, output: null};
+    for (let i = 0; i < args.length; i++) {
+        const value = args[i + 1];
+        switch (args[i]) {
+        case '-w': options.window = value; break;
+        case '-region': options.region = value; break;
+        case '-f': options.fps = Math.max(1, Math.min(240, parseInt(value) || 60)); break;
+        case '-a': options.audio = value; break;
+        case '-o': options.output = value; break;
+        default:
+            printerr(`${args[i]} has no effect on GNOME`);
+            if (value?.startsWith('-'))
+                continue;
+        }
+        i++;
+    }
+    return options;
+}
+
+const call = (path, iface, method, args) => Gio.DBus.session.call_sync(BUS, path, `${BUS}${iface}`, method,
+    args, null, Gio.DBusCallFlags.NONE, START_TIMEOUT_MS, null).recursiveUnpack();
+
+const has = name => Gst.ElementFactory.find(name) !== null;
+
+function describe(node, options, [encoder, settings]) {
+    const threads = Math.min(8, GLib.get_num_processors());
+    const mux = 'mp4mux name=mux fragment-duration=1000 fragment-mode=first-moov-then-finalise';
+    // H.264 needs even sizes. Still screens send no pictures, so the last one is repeated.
+    const video = `pipewiresrc path=${node} do-timestamp=true keepalive-time=200 resend-last=true ! \
+        video/x-raw,max-framerate=${options.fps}/1,pixel-aspect-ratio=1/1 ! queue max-size-buffers=8 max-size-bytes=0 max-size-time=0 ! \
+        valve name=pictures drop-mode=forward-sticky-events ! videoconvertscale n-threads=${threads} ! \
+        video/x-raw,format=${encoder.startsWith('va') ? 'NV12' : 'I420'},width=[2,16384,2],height=[2,16384,2],pixel-aspect-ratio=1/1 ! \
+        ${encoder} ${settings} ! h264parse ! queue max-size-time=5000000000 max-size-bytes=0 max-size-buffers=0 ! mux.`;
+    const aac = AAC.find(has);
+    let audio = '';
+    if (options.audio && aac) {
+        const device = options.audio === 'default_output' ? '@DEFAULT_MONITOR@'
+            : options.audio === 'default_input' ? '@DEFAULT_SOURCE@' : options.audio;
+        audio = `pulsesrc name=sound client-name="Caelestia recorder" ! \
+            valve name=samples drop-mode=forward-sticky-events ! \
+            queue max-size-time=5000000000 max-size-bytes=0 max-size-buffers=0 ! audioconvert ! audioresample ! \
+            audio/x-raw,rate=48000,channels=2 ! ${aac} ! aacparse ! queue max-size-time=5000000000 max-size-bytes=0 max-size-buffers=0 ! mux.`;
+        return {text: `${mux} ! filesink name=file ${video} ${audio}`, device};
+    }
+    if (options.audio)
+        printerr('No AAC encoder is installed, recording without sound');
+    return {text: `${mux} ! filesink name=file ${video}`};
+}
+
+function run(node, options, encoders) {
+    if (encoders.length === 0)
+        return fail('no H.264 encoder works');
+    const next = () => run(node, options, encoders.slice(1));
+    const {text, device} = describe(node, options, encoders[0]);
+    let line;
+    try {
+        line = Gst.parse_launch_full(text, null, Gst.ParseFlags.FATAL_ERRORS);
+    } catch (e) {
+        printerr(`${encoders[0][0]}: ${e.message}`);
+        return next();
+    }
+    line.get_by_name('file').location = options.output;
+    if (device)
+        line.get_by_name('sound').device = device;
+    if (pausedAt)
+        applyPause(line);
+    line.use_clock(Gst.SystemClock.obtain());
+    pipeline = line;
+    const bus = line.get_bus();
+    bus.add_watch(GLib.PRIORITY_DEFAULT, (_bus, message) => {
+        if (line !== pipeline)
+            return GLib.SOURCE_REMOVE;
+        if (message.type === Gst.MessageType.EOS) {
+            loop.quit();
+        } else if (message.type === Gst.MessageType.ERROR) {
+            const [error] = message.parse_error();
+            line.set_state(Gst.State.NULL);
+            pipeline = null;
+            if (playing || ending) {
+                fail(error.message);
+            } else {
+                printerr(`${encoders[0][0]}: ${error.message}`);
+                next();
+            }
+            return GLib.SOURCE_REMOVE;
+        } else if (message.type === Gst.MessageType.STATE_CHANGED && message.src === line) {
+            const [, state] = message.parse_state_changed();
+            if (state === Gst.State.PLAYING && !playing) {
+                playing = true;
+            }
+        }
+        return GLib.SOURCE_CONTINUE;
+    });
+    line.set_state(Gst.State.PLAYING);
+}
+
+function end() {
+    if (ending)
+        return GLib.SOURCE_CONTINUE;
+    ending = true;
+    if (!pipeline) {
+        fail('stopped before the recording began');
+        return GLib.SOURCE_CONTINUE;
+    }
+    if (pausedAt)
+        togglePause();
+    pipeline.send_event(Gst.Event.new_eos());
+    GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, STOP_TIMEOUT_MS, () => fail('the video could not be finished'));
+    return GLib.SOURCE_CONTINUE;
+}
+
+// GNOME's picture stream does not survive stopping it, so it goes on during a pause. Nothing
+// of it is kept, and everything after it is moved back in time.
+function togglePause() {
+    const now = GLib.get_monotonic_time();
+    if (pausedAt)
+        pausedFor += now - pausedAt;
+    pausedAt = pausedAt ? 0 : now;
+    if (pipeline)
+        applyPause(pipeline);
+    return GLib.SOURCE_CONTINUE;
+}
+
+function applyPause(line) {
+    for (const name of ['pictures', 'samples']) {
+        const valve = line.get_by_name(name);
+        if (!valve)
+            continue;
+        if (!pausedAt)
+            valve.get_static_pad('src').set_offset(-pausedFor * 1000);
+        valve.drop = pausedAt !== 0;
+    }
+}
+
+function main() {
+    const options = parse(ARGV);
+    if (!options.output)
+        return fail('usage: gpu-screen-recorder -w MONITOR|region [-region WxH+X+Y] [-f FPS] [-a DEVICE] -o FILE');
+    for (const signal of [SIGINT, SIGTERM])
+        GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, signal, end);
+    GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, SIGUSR2, togglePause);
+    Gst.init(null);
+
+    const [session] = call('/org/gnome/Mutter/ScreenCast', '', 'CreateSession', new GLib.Variant('(a{sv})', [{}]));
+    const properties = {
+        'cursor-mode': new GLib.Variant('u', 1),
+        'is-recording': new GLib.Variant('b', true),
+    };
+    let stream;
+    const area = options.region?.match(/^(\d+)x(\d+)([+-]\d+)([+-]\d+)$/);
+    if (options.window === 'region') {
+        if (!area)
+            return fail('-region must look like 640x480+10+20');
+        const [w, h, x, y] = area.slice(1).map(Number);
+        [stream] = call(session, '.Session', 'RecordArea', new GLib.Variant('(iiiia{sv})', [x, y, w, h, properties]));
+    } else {
+        // An empty name stands for the main monitor
+        const monitor = options.window === 'screen' ? '' : options.window;
+        [stream] = call(session, '.Session', 'RecordMonitor', new GLib.Variant('(sa{sv})', [monitor, properties]));
+    }
+    Gio.DBus.session.signal_subscribe(BUS, `${BUS}.Stream`, 'PipeWireStreamAdded', stream, null,
+        Gio.DBusSignalFlags.NONE, (_c, _s, _p, _i, _n, args) => {
+            const [node] = args.deepUnpack();
+            run(node, options, ENCODERS.filter(([name]) => has(name)));
+        });
+    Gio.DBus.session.signal_subscribe(BUS, `${BUS}.Session`, 'Closed', session, null,
+        Gio.DBusSignalFlags.NONE, () => end());
+    GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, START_TIMEOUT_MS, () => !pipeline && fail('GNOME sent no picture'));
+    call(session, '.Session', 'Start', null);
+}
+
+try {
+    main();
+    if (status === 0)
+        loop.run();
+} catch (e) {
+    fail(e.message);
+}
+pipeline?.set_state(Gst.State.NULL);
+System.exit(status);

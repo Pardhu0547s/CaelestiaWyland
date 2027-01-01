@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   build:
+    # Needs an image in the owner's registry, whose name cannot have capital letters as in this fork's
+    if: github.repository_owner == 'caelestia-dots'
     uses: caelestia-dots/.github/.github/workflows/build.yml@main
     permissions:
       contents: read
@@ -21,3 +23,34 @@ jobs:
       pull-requests: read # Needed to retrieve the PR's changed files through the REST API
     with:
       image: shell-arch-env
+
+  # The part of the above that needs no image
+  build-nix:
+    if: github.repository_owner != 'caelestia-dots'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: nixbuild/nix-quick-install-action@v34
+        with:
+          nix_conf: |
+            keep-env-derivations = true
+            keep-outputs = true
+
+      - name: Restore and save Nix store
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ hashFiles('**/*.nix', '**/flake.lock') }}
+          restore-prefixes-first-match: nix-
+          gc-max-store-size-linux: 1G
+
+      - name: Build flake
+        shell: bash
+        run: nix build --print-build-logs

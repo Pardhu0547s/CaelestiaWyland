@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""End-to-end test of the special workspace and game mode."""
+from testlib import *
+
+def hypr(*args):
+    return out(dir / "home/.local/lib/caelestia-gnome/bin/hyprctl", *args)
+def cli(*args):
+    r = subprocess.run(["caelestia", *args], capture_output=True, text=True, timeout=30,
+                       env=env() | {"XDG_CURRENT_DESKTOP": "GNOME", "LD_LIBRARY_PATH": os.environ.get("STAGE", "") + "/lib"})
+    return (r.stdout + r.stderr).strip()
+def specials():
+    return [(w["name"], w["windows"]) for w in json.loads(hypr("-j", "workspaces")) if w["type"] == "special"]
+def shown():
+    return [m["specialWorkspace"]["name"] for m in json.loads(hypr("-j", "monitors")) if m["specialWorkspace"]["name"]]
+MIN = f"{WIN}.minimized"
+SHIFT, Z = 0xffe1, ord("z")
+
+session = start()
+try:
+    ready(session)
+    app = open_window()
+    check("a window opens", lambda: js(FOCUS), "Test, window", timeout=10)
+    time.sleep(0.5)
+
+    # Special workspace
+    key(SUPER, Z); check("with nothing set aside, nothing is shown", shown, [])
+    key(SUPER, SHIFT, Z); check("Super+Shift+Z sets a window aside", lambda: js(MIN), True)
+    check("Caelestia sees the special workspace", specials, [("special:special", 1)])
+    check("which is hidden", shown, [])
+    check("the hidden window is not the active one", lambda: hypr("-j", "activewindow"), "{}")
+    key(SUPER, Z); check("Super+Z shows it", lambda: js(MIN), False)
+    check("Caelestia sees that", shown, ["special:special"])
+    check("the window has the focus", lambda: js(FOCUS), "Test, window")
+    check("and stays on top", lambda: js(f"{WIN}.is_above()"), True)
+    check("the shell lists it", lambda: ipc("hypr", "listSpecialWorkspaces"), "special:special")
+    key(SUPER, Z); check("Super+Z hides it again", lambda: js(MIN), True)
+    hypr("dispatch", 'hl.dsp.workspace.toggle_special("special")')
+    check("Caelestia's bar can show it", lambda: js(MIN), False)
+    hypr("dispatch", 'hl.dsp.focus({ workspace = "2" })')
+    check("changing workspace hides it", lambda: [js(MIN), shown()], [True, []])
+    cli("toggle", "special"); check("caelestia toggle shows it there", lambda: [js(MIN), js(f"{WIN}.get_workspace().index()")], [False, 1])
+    js(f"{WIN}.minimize();1"); check("minimizing the window hides it", shown, [])
+    js(f"{WIN}.unminimize();1"); check("bringing it back shows it", shown, ["special:special"])
+    key(SUPER, SHIFT, Z); check("Super+Shift+Z takes the window back", lambda: [js(MIN), specials(), js(f"{WIN}.is_above()")], [False, [], False])
+    hypr("dispatch", f'hl.dsp.window.move({{ window = "address:0x{js(WIN + ".get_id().toString(16)")}", workspace = "special:music" }})')
+    check("a window can go to a named one", specials, [("special:music", 1)])
+    cli("toggle", "music"); check("and it can be shown", shown, ["special:music"])
+    for what in ("disable", "enable"):
+        js(f"Main.extensionManager.{what}Extension('caelestia-gnome@local');1"); time.sleep(1)
+    check("turning the extension off keeps it aside", specials, [("special:music", 1)], timeout=20)
+    check("the shell is back", lambda: js(f"{EXT}._active === true"), timeout=20); time.sleep(2)
+    hypr("dispatch", f'hl.dsp.window.move({{ window = "address:0x{js(WIN + ".get_id().toString(16)")}", workspace = "1", follow = true }})')
+    check("a window can go back to a normal one", lambda: [js(MIN), specials(), js(f"{WIN}.get_workspace().index()")], [False, [], 0])
+
+    # Game mode
+    animations = "imports.gi.St.Settings.get().enable_animations"
+    before = js(animations)
+    ipc("gameMode", "enable"); check("game mode turns animations off", lambda: js(animations), False)
+    ipc("gameMode", "disable"); check("and on again", lambda: js(animations), before)
+    app.kill()
+finally:
+    finish(session)
+report()

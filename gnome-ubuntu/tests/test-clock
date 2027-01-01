@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""End-to-end test of the clock on the desktop, which has to be readable on every wallpaper."""
+from testlib import *
+import gi; gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf
+
+def picture(name, colour):
+    """A wallpaper with colour(x, y) for each of its squares."""
+    rows = [b"".join(bytes(colour(x // 80, y // 80)) for x in range(W)) for y in range(H)]
+    file = dir / f"{name}.ppm"; file.write_bytes(b"P6 %d %d 255\n" % (W, H) + b"".join(rows))
+    png = dir / f"{name}.png"; GdkPixbuf.Pixbuf.new_from_file(str(file)).savev(str(png), "png", [], [])
+    return png
+
+def luminance(p):
+    f = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return sum(k * f(v / 255) for k, v in zip((0.2126, 0.7152, 0.0722), p))
+
+def contrast(name):
+    """Of the minutes with the part of the wallpaper next to them that is closest to their colour."""
+    subprocess.run([here / "test-shot", dir, dir / f"clock-{name}.png"])
+    image = GdkPixbuf.Pixbuf.new_from_file(str(dir / f"clock-{name}.png"))
+    data, stride, n = image.get_pixels(), image.get_rowstride(), image.get_n_channels()
+    area = lambda x1, x2, y1, y2: sorted(luminance(data[y * stride + x * n:][:3]) for x in range(x1, x2) for y in range(y1, y2))
+    behind = area(W - 256, W - 218, H - 130, H - 75)
+    text = area(W - 380, W - 265, H - 140, H - 78)
+    # Strokes fill about half of their area, and are its brightest or darkest pixels
+    bright, dark = text[len(text) * 9 // 10], text[len(text) // 10]
+    ratio = lambda a, b: (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    return max(ratio(bright, max(behind)) if bright > max(behind) else 1, ratio(dark, min(behind)) if dark < min(behind) else 1)
+
+plain = lambda *c: lambda x, y: c
+wallpapers = {"white": plain(255, 255, 255), "black": plain(0, 0, 0), "grey": plain(119, 119, 119),
+              "cream": plain(250, 246, 233), "red": plain(208, 16, 16), "blue": plain(118, 181, 252),
+              "checks": lambda x, y: (255, 255, 255) if (x + y) % 2 else (0, 0, 0)}
+session = start()
+try:
+    ready(session); plug_mouse(); key(ESC)
+    file = dir / "home/.config/caelestia/shell.json"; config = json.loads(file.read_text())
+    config.setdefault("background", {})["desktopClock"] = {"enabled": True}; file.write_text(json.dumps(config))
+    files = {n: picture(n, c) for n, c in wallpapers.items()}
+    for mode in ("dark", "light"):
+        out("caelestia", "scheme", "set", "-n", "dynamic", "-m", mode)
+        for name, image in files.items():
+            out("caelestia", "wallpaper", "set", str(image)); time.sleep(2.5)
+            last = []
+            check(f"the clock can be read on {name} in the {mode} theme", lambda: (last.append(round(contrast(f"{name}-{mode}"), 1)), last[-1] >= 4.5)[1])
+            print(f"      contrast {last[-1]}")
+finally:
+    finish(session)
+report()

@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""End-to-end test of the screenshots and the screen recorder."""
+from testlib import *
+
+def hypr(*args):
+    return out(dir / "home/.local/lib/caelestia-gnome/bin/hyprctl", *args)
+def cli(*args):
+    r = subprocess.run(["caelestia", *args], capture_output=True, text=True, timeout=30,
+                       env=env() | {"XDG_CURRENT_DESKTOP": "GNOME", "LD_LIBRARY_PATH": os.environ.get("STAGE", "") + "/lib"})
+    return (r.stdout + r.stderr).strip()
+def background(*args):
+    return subprocess.Popen(["caelestia", *args], env=env() | {"XDG_CURRENT_DESKTOP": "GNOME",
+                            "LD_LIBRARY_PATH": os.environ.get("STAGE", "") + "/lib"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def probe(path):
+    r = subprocess.run(["gst-discoverer-1.0", path], capture_output=True, text=True).stdout
+    h, m, s = next(l for l in r.splitlines() if "Duration" in l).split(": ")[1].split(":")
+    return r, int(h) * 3600 + int(m) * 60 + float(s)
+def size(png):
+    b = pathlib.Path(png).read_bytes()
+    return [int.from_bytes(b[16:20]), int.from_bytes(b[20:24])]
+def drag(x1, y1, x2, y2):
+    move(x1, y1); time.sleep(0.2)
+    js("_p.notify_button(imports.gi.GLib.get_monotonic_time(),1,1);1"); time.sleep(0.2)
+    for i in range(1, 6):
+        move(x1 + (x2 - x1) * i // 5, y1 + (y2 - y1) * i // 5); time.sleep(0.1)
+    js("_p.notify_button(imports.gi.GLib.get_monotonic_time(),1,0);1")
+def overlay(ns):
+    return js(f"[...{EXT}._layers.values()].filter(l=>l.ns==='{ns}').length")
+def recording():
+    return (dir / "run/caelestia/record.json").exists()
+SHIFT = 0xffe1
+
+session = start()
+try:
+    ready(session)
+    plug_mouse()
+    key(SHIFT) # apps miss the first key of a new keyboard
+    app = open_window()
+    check("a window opens", lambda: js(FOCUS), "Test, window", timeout=10)
+    time.sleep(0.5)
+
+    # Screenshots
+    pic = str(dir / "screen.png")
+    shot = cli("screenshot", "-q", "-s", pic)
+    scale = js("global.display.get_monitor_scale(0)")
+    if check("the screen is captured", lambda: size(pic), [round(W * scale), round(H * scale)]):
+        frame = js(f"(()=>{{const r={WIN}.get_frame_rect();return JSON.stringify([r.x,r.width])}})()")
+        check("and the picture shows the window", lambda: colours(pic, frame[0] + 50, sum(frame) - 50), ["red", "blue"])
+    else:
+        print(shot)
+    cli("screenshot", "-q", "-g", "100,100 300x200", "-s", str(dir / "region.png"))
+    check("a fixed region is captured", lambda: size(dir / "region.png"), [round(300 * scale), round(200 * scale)])
+    pick = background("screenshot", "region", "-q", "-s", str(dir / "picked.png"))
+    check("the region tool opens", lambda: overlay("caelestia-capture-overlay") > 0); time.sleep(1.5)
+    js("imports.gi.Shell.Screenshot;const st=new imports.gi.Shell.Screenshot();const f=imports.gi.Gio.File.new_for_path('" + str(dir / "tool.png") + "').replace(null,false,0,null);st.screenshot(false,f,(o,r)=>{o.screenshot_finish(r);f.close(null)});1")
+    time.sleep(1)
+    r = js(f"(()=>{{const r={WIN}.get_frame_rect();return JSON.stringify([r.x,r.y,r.width,r.height])}})()")
+    drag(r[0] + 100, r[1] + 100, r[0] + 300, r[1] + 250)
+    check("a dragged region is saved", lambda: pick.poll(), 0, timeout=8)
+    check("with its size", lambda: all(abs(a - b * scale) <= 3 for a, b in zip(size(dir / "picked.png"), (200, 150))))
+    check("the tool closes", lambda: overlay("caelestia-capture-overlay"), 0)
+    pick = background("screenshot", "region", "-q")
+    check("it opens again", lambda: overlay("caelestia-capture-overlay") > 0)
+    check("and takes the keyboard", lambda: str(js(FOCUS)).startswith("caelestia-layer:")); time.sleep(0.5)
+    key(ESC); check("Escape closes it", lambda: pick.poll(), 0)
+    key(SUPER, SHIFT, ord("s")); check("Super+Shift+S opens it", lambda: overlay("caelestia-capture-overlay") > 0)
+    check("and takes the keyboard", lambda: str(js(FOCUS)).startswith("caelestia-layer:")); time.sleep(0.5); key(ESC); check("and it closes", lambda: overlay("caelestia-capture-overlay"), 0)
+    check("no pictures are left behind", lambda: [p.name for p in (dir / "run/caelestia-gnome").glob("capture-*")], [])
+
+    # Recorder
+    if (dir / "run/pipewire-0").exists():
+        print(cli("record", "start", "-q"))
+        check("recording starts", lambda: recording(), True)
+        wiggle = lambda s: [move(300 + i * 7 % 500, 300 + i * 5 % 300) or time.sleep(0.05) for i in range(int(s / 0.09))]
+        wiggle(3)
+        cli("record", "pause"); time.sleep(4)
+        cli("record", "resume"); wiggle(2)
+        path = cli("record", "stop", "-q").splitlines()[-1]
+        check("the video is saved", lambda: pathlib.Path(path).stat().st_size > 10000)
+        info, length = probe(path)
+        print("     ", path.rsplit("/", 1)[-1], f"{length:.1f} s")
+        check("pauses are left out", lambda: 3.5 < length < 9)
+        print(cli("record", "start", "region", "-q", "-g", "101,101 333x201", "-s"))
+        wiggle(3)
+        path = cli("record", "stop", "-q").splitlines()[-1]
+        info, length = probe(path)
+        check("a region with odd sizes and sound is recorded", lambda: ["H.264" in info, "AAC" in info, length > 2], [True] * 3)
+        pick = background("record", "start", "region", "-q")
+        check("the region picker opens", lambda: overlay("caelestia-region-select-overlay") > 0); time.sleep(1)
+        drag(400, 300, 700, 500)
+        check("recording the picked region starts", lambda: pick.poll(), 0); time.sleep(2)
+        check("it is running", lambda: recording(), True)
+        check("and stops", lambda: cli("record", "stop", "-q").endswith(".mp4"), True)
+    app.kill()
+finally:
+    finish(session)
+report()

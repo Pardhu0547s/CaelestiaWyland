@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""End-to-end test of the settings that were written for GNOME: display, night light and weather location."""
+from testlib import *
+
+NIGHT = ("org.gnome.settings-daemon.plugins.color", "night-light-enabled")
+night = lambda: out("gsettings", "get", *NIGHT)
+config = lambda: json.loads((dir / "home/.config/caelestia/shell.json").read_text())
+NEXUS = "global.display.list_all_windows().find(w=>w.get_title()?.startsWith('Nexus'))"
+def type_text(text):
+    for c in text:
+        key(ord(c)); time.sleep(0.05)
+def search(text, title):
+    """Opens the first result."""
+    click(X + 200, Y + 46); time.sleep(0.3)
+    key(0xffe3, ord("a")); type_text(text); time.sleep(1.2)
+    click(X + 200, Y + 127)
+    check(f"searching for {text} opens {title}", lambda: js(f"{NEXUS}.get_title()"), f"Nexus — {title}")
+    time.sleep(1.5); subprocess.run([here / "test-shot", dir, dir / f"{text.replace(' ', '-')}.png"])
+
+session = start()
+try:
+    ready(session); plug_mouse(); key(ESC)
+    ipc("nexus", "open")
+    check("the settings open", lambda: bool(js(f"{NEXUS}?.get_title()")), timeout=10)
+    time.sleep(2)
+    X, Y, WW, _ = js(f"const r={NEXUS}.get_frame_rect();JSON.stringify([r.x,r.y,r.width,r.height])")
+    click(X + 200, Y + 222)
+    check("there is a display page", lambda: js(f"{NEXUS}.get_title()"), "Nexus — Display")
+    time.sleep(1.5); subprocess.run([here / "test-shot", dir, dir / "display.png"])
+    check("night light is off", night, "false")
+    click(X + WW - 70, Y + 297)
+    check("the switch turns it on", night, "true")
+    # The colour of the switch tells what it shows
+    def shown():
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        subprocess.run([here / "test-shot", dir, dir / "switch.png"])
+        p = GdkPixbuf.Pixbuf.new_from_file(str(dir / "switch.png"))
+        n = p.get_n_channels()
+        at = (Y + 297) * p.get_rowstride() + (X + WW - 130) * n
+        row = p.get_pixels()[at:at + 90 * n]
+        return [round(sum(row[c::n]) / 900) for c in range(3)] # without the slight change of hovering
+    time.sleep(1); on = shown(); began = time.time()
+    out("gsettings", "set", *NIGHT, "false")
+    check("it goes off when GNOME turns it off", lambda: shown() != on)
+    print(f"      after {time.time() - began:.1f} s")
+    time.sleep(0.5); click(X + WW - 70, Y + 297)
+    check("and the next click turns it on again", night, "true")
+    search("dark", "Wallpaper & style")
+    search("location", "Language & region")
+    click(X + WW - 174, Y + 270); time.sleep(0.3); type_text("chennai"); key(0xff0d)
+    check("the weather location is saved", lambda: config().get("services", {}).get("weatherLocation"), "chennai")
+finally:
+    finish(session)
+report()

@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Runs the port in a headless GNOME Shell with its own home, buses and stand-in for GDM.
+# usage: [SIZE="1600x900 1280x800"] [GREETER=1] session DIR    (ends when this process ends)
+set -euo pipefail
+
+dir=$(mkdir -p "$1" && cd "$1" && pwd)
+here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+repo=$(dirname "$here")
+read -ra sizes <<< "${SIZE:-1600x900}"
+uuid=caelestia-gnome@local
+
+if [[ ${2-} != inner ]]; then
+    real=$HOME; home=$dir/home; ext=$home/.local/share/gnome-shell/extensions
+    mkdir -p "$ext" "$home/.config/caelestia" "$home/.config/quickshell" "$home/.local/lib/caelestia-gnome/bin"
+    mkdir -m 700 -p "$dir/run"
+    for p in bin lib/qt6 share/fonts; do
+        [[ -e $home/.local/$p || ! -e $real/.local/$p ]] || ln -s "$real/.local/$p" "$home/.local/$p"
+    done
+    lib=$home/.local/lib/caelestia-gnome
+    ln -sf "$here/caelestia-gnome-bridge/target/release/caelestia-gnome-bridge" "$lib/caelestia-gnome-bridge"
+    ln -sf ../caelestia-gnome-bridge "$lib/bin/hyprctl"
+    ln -sf "$here/recorder/gpu-screen-recorder" "$lib/bin/gpu-screen-recorder"
+    # A prefix with builds to test in place of the installed ones
+    if [[ -n ${STAGE-} && -L $home/.local/bin ]]; then
+        rm "$home/.local/bin"; mkdir "$home/.local/bin"
+        ln -s "$real/.local/bin/"* "$home/.local/bin/"
+        ln -sf "$STAGE/bin/"* "$home/.local/bin/"
+    fi
+    # Recording needs the running sound and video server
+    mkdir -m 700 -p "$dir/run/pulse"
+    for p in pipewire-0 pulse/native; do
+        [[ ! -e $XDG_RUNTIME_DIR/$p ]] || ln -sfn "$XDG_RUNTIME_DIR/$p" "$dir/run/$p"
+    done
+    ln -sfn "$here/extension/$uuid" "$ext/$uuid"
+    ln -sfn "$repo/gnome/login" "$ext/caelestia-login@caelestia-dots.github.io"
+    mkdir -p "$ext/early@localhost" "$ext/helper@localhost"
+    # Only in the user mode and enabled first, so GNOME restarts ours while locking
+    echo '{"uuid":"early@localhost","name":"t","description":"t","shell-version":["51"]}' > "$ext/early@localhost/metadata.json"
+    echo 'export default class { enable() {} disable() {} }' > "$ext/early@localhost/extension.js"
+    echo '{"uuid":"helper@localhost","name":"t","description":"t","shell-version":["51"],"session-modes":["user","unlock-dialog","gdm"]}' > "$ext/helper@localhost/metadata.json"
+    # Its button is there before the shell starts, like those of real extensions at login
+    cat > "$ext/helper@localhost/extension.js" <<'JS'
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+export default class {
+    enable() {
+        global.context.unsafe_mode = true;
+        if (!GLOBAL_BUTTON || Main.sessionMode.currentMode !== 'user' || Main.panel.statusArea['early@test'])
+            return;
+        const button = new PanelMenu.Button(0.5, 'Early', false);
+        button.add_child(new St.Label({text: 'Early'}));
+        button.menu.addMenuItem(new PopupMenu.PopupMenuItem('Early'));
+        Main.panel.addToStatusArea('early@test', button, 0, 'right');
+    }
+
+    disable() {}
+}
+JS
+    sed -i "s/GLOBAL_BUTTON/${PANEL_BUTTON:-false}/" "$ext/helper@localhost/extension.js"
+    if [[ ! -e $home/.config/quickshell/caelestia ]]; then
+        cp "$here"/config/*.json "$home/.config/caelestia/"
+        # Never authenticate against the real account. This copy only knows the password "Test1y".
+        shell=$home/.config/quickshell/caelestia
+        mkdir -p "$shell"
+        (cd "$repo" && cp -r assets components daemons modules services utils shell.qml "$shell/")
+        for p in "$here"/shell-patches/*.patch; do patch -d "$shell" -p1 -s --no-backup-if-mismatch < "$p"; done
+        # A server of the test answers in place of the weather services
+        if [[ -n ${WEATHER-} ]]; then
+            sed -i -E "s#https?://(ip-api.com|api.open-meteo.com|geocoding-api.open-meteo.com)#$WEATHER#
+                s#^    id: root\$#&\n    IpcHandler { target: \"weather\"; function now(): string { return root.city + \" \" + root.cc?.tempC; } }#" \
+                "$shell/services/Weather.qml"
+        fi
+        printf '#!/bin/sh\n[ "$(tr -d "\\000")" = Test1y ]\n' > "$dir/check-password"
+        chmod +x "$dir/check-password"
+        for name in fprint howdy visage; do echo "auth required pam_deny.so" > "$shell/assets/pam.d/$name"; done
+        printf '%s\n' "auth [success=1 default=ignore] pam_exec.so quiet expose_authtok $dir/check-password" \
+            "auth requisite pam_deny.so" "auth required pam_permit.so" > "$shell/assets/pam.d/passwd"
+    fi
+    exec env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" USER="$USER" LOGNAME="$USER" HOME="$home" SIZE="${SIZE-}" \
+        ${GREETER:+GREETER=1} ${STAGE:+LD_LIBRARY_PATH="$STAGE/lib"} XDG_RUNTIME_DIR="$dir/run" GSETTINGS_BACKEND=keyfile \
+        XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME dbus-run-session -- "$0" "$dir" inner
+fi
+
+echo "$DBUS_SESSION_BUS_ADDRESS" > "$dir/bus"
+gsettings set org.gnome.shell enabled-extensions "['early@localhost', 'helper@localhost', '$uuid', 'caelestia-login@caelestia-dots.github.io']"
+gsettings set org.gnome.mutter dynamic-workspaces false
+gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
+stop() {
+    trap '' TERM EXIT
+    kill $(jobs -p) 2> /dev/null || true
+    exit 0
+}
+trap stop TERM EXIT
+dbus-daemon --session --nofork --nopidfile --address="unix:path=$dir/run/system-bus" &
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$dir/run/system-bus"
+for _ in $(seq 50); do [[ -S $dir/run/system-bus ]] && break; sleep 0.1; done
+"$here/tests/fake-gdm" "$dir/logins" ${GREETER-} &
+gdbus wait --address "$DBUS_SYSTEM_BUS_ADDRESS" --timeout 10 org.gnome.DisplayManager 2>/dev/null || sleep 1
+args=(); [[ -n ${GREETER-} ]] && args=(--mode=gdm)
+export CAELESTIA_LOGIN_SCHEME=$dir/login-scheme.json
+gnome-shell "${args[@]}" --headless --no-x11 --wayland-display=wayland-test "${sizes[@]/#/--virtual-monitor=}" \
+    > "$dir/gnome-shell.log" 2>&1 &
+wait $!

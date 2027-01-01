@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""End-to-end test of the dock, GNOME's dialogs in Caelestia's colours and notifications of GNOME apps."""
+from testlib import *
+
+conf = dir / "home/.config/caelestia/dock.json"
+scheme = dir / "home/.local/state/caelestia/scheme.json"
+def shot(name):
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+def setting(**values):
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    conf.write_text(json.dumps({"enabled": True, "show": "free", "pinned": ["org.gnome.TextEditor", "org.gnome.Nautilus"], **values})); time.sleep(1.2)
+def brightness(name, x, y, w, h):
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    shot(name)
+    p = GdkPixbuf.Pixbuf.new_from_file(str(dir / f"{name}.png"))
+    data, n, s = p.get_pixels(), p.get_n_channels(), p.get_rowstride()
+    return [data[j * s + i * n:][:3] for j in range(y, y + h, 2) for i in range(x, x + w, 2)]
+def in_dock():
+    """Whether the dock is out: with a red and blue window behind it, its background is neither."""
+    px = brightness("dock", W // 2 - 40, H - 45, 80, 25)
+    return sum(p[2] > 220 and p[0] < 40 and p[1] < 40 for p in px) < len(px) / 2
+def css(widget, prop):
+    return js(f"(()=>{{const w={widget};const c=w.get_theme_node().get_{prop}();return '#'+[c.red,c.green,c.blue].map(v=>v.toString(16).padStart(2,'0')).join('')}})()")
+def colour(name):
+    return "#" + json.loads(scheme.read_text())["colours"][name]
+minimized = lambda: js(f"{WIN}.minimized")
+struts = lambda: js("(()=>{const a=Main.layoutManager.getWorkAreaForMonitor(0),m=Main.layoutManager.monitors[0];return m.y+m.height-a.y-a.height})()")
+
+session = start()
+try:
+    setting()
+    ready(session); plug_mouse(); key(ESC); move(W / 2, 200); time.sleep(3)
+    edge = struts()
+    window = open_window()
+    check("a window opens", lambda: js(f"!!({WIN})")); time.sleep(1.5)
+    icon = lambda n: (round(W / 2 + (n - 1) * 60), H - 42) # two pinned and the window
+    js(f"{WIN}.activate(0);1"); time.sleep(.5)
+    click(*icon(2))
+    check("a click on the app in use minimizes it", minimized)
+    click(*icon(2))
+    check("another brings it back", minimized, False)
+    check("with the keyboard", lambda: js(FOCUS), "Test, window")
+    move(W / 2, 200); time.sleep(.8)
+
+    js(f"{WIN}.maximize();1")
+    check("the dock makes room for a maximized window", in_dock, False)
+    check("without taking space from it", struts, edge)
+    move(W / 2, H - 1)
+    check("and comes back at the edge", in_dock)
+    move(W / 2, 200)
+    check("and leaves again", in_dock, False)
+    setting(show="always")
+    check("always on, it keeps its space", lambda: struts() > edge + 40)
+    check("and is seen", in_dock)
+    setting(enabled=False)
+    check("turned off, it is gone", struts, edge)
+    move(W / 2, H - 1); time.sleep(1)
+    check("also at the edge", in_dock, False)
+    setting()
+    js(f"{WIN}.make_fullscreen();1"); time.sleep(1); move(W / 2, H - 1); time.sleep(1)
+    check("and it stays away from a full screen", in_dock, False)
+    move(W / 2, 200); js(f"{WIN}.unmake_fullscreen();{WIN}.unmaximize();1"); time.sleep(1)
+
+    d = "Main.endSessionDialog"
+    for mode in ("dark", "light"):
+        out("caelestia", "scheme", "set", "-n", "dynamic", "-m", mode); time.sleep(1.5)
+        js(d + ".OpenAsync([0,0,60,[]],{return_value(){},return_dbus_error(){}});1"); time.sleep(1)
+        check(f"the logout dialog has the {mode} colours", lambda: css(d + ".dialogLayout._dialog", "background_color"), colour("surfaceContainer"))
+        check("and so has its text", lambda: css(d + "._messageDialogContent", "foreground_color"), colour("onSurface"))
+        shot(f"logout-{mode}"); js(d + ".close();1"); time.sleep(.6)
+        js("Main.openRunDialog();1"); time.sleep(.8); shot(f"run-{mode}"); key(ESC); time.sleep(.5)
+    ipc("nexus", "open")
+    place = lambda: js("(()=>{const r=global.display.list_all_windows().find(w=>w.title.startsWith('Nexus')).get_frame_rect();return [r.x,r.y,r.width,r.height].join(' ')})()")
+    check("the settings open in a window", lambda: int(place().split()[2]) > 600); time.sleep(2)
+    x, y, w, h = map(int, place().split())
+    def button(on):
+        js(f"_p.notify_button(imports.gi.GLib.get_monotonic_time(),1,{on});1"); time.sleep(.1)
+    def drag(x1, y1, dx, dy):
+        move(x1, y1); time.sleep(.3); button(1)
+        for i in range(1, 8):
+            move(x1 + dx * i / 7, y1 + dy * i / 7); time.sleep(.08)
+        button(0)
+    drag(x + w * .55, y + 32, 40, 30)
+    check("which moves by its title", place, f"{x + 40} {y + 30} {w} {h}")
+    drag(x + 40 + w - 3, y + 30 + h * .6, -60, 0)
+    check("and is resized at its edge", place, f"{x + 40} {y + 30} {w - 60} {h}")
+
+    dash = "Main.overview._overview.controls.dash"
+    js("Main.overview.show();1"); time.sleep(1); shot("overview")
+    for size in (64, 32, 64): # as with many or few open apps
+        js(f"(()=>{{const d={dash};d.iconSize={size};d.emit('icon-size-changed');d._box.get_children().forEach(c=>c.child?._delegate?.icon?.setIconSize({size}))}})()"); time.sleep(.4)
+        check(f"GNOME's bar of open apps fits around icons of {size}", lambda: js(f"{dash}._background.height-{dash}._box.get_children()[0].child._delegate.icon.height"), 24)
+    check("in Caelestia's colours", lambda: css(dash + "._background", "background_color"), colour("surfaceContainer"))
+    bar = lambda: js(f"{dash}._background.visible")
+    check("the bar is seen", bar, True)
+    favourites = out("gsettings", "get", "org.gnome.shell", "favorite-apps")
+    js(f"(()=>{{const d={dash};d._realRunning=d._appSystem;d._appSystem={{get_running:()=>[]}};return 1}})()")
+    out("gsettings", "set", "org.gnome.shell", "favorite-apps", "[]")
+    check("without apps nothing is left of it", bar, False); time.sleep(.5); shot("overview-empty")
+    js(f"{dash}._background.show();1"); time.sleep(.4); shot("overview-strip")
+    js(f"(()=>{{const d={dash};d._appSystem=d._realRunning;delete d._realRunning;d._background.hide();d._queueRedisplay();return 1}})()")
+    check("with apps it returns", bar, True)
+    out("gsettings", "set", "org.gnome.shell", "favorite-apps", favourites.strip())
+    js("Main.overview.hide();1"); time.sleep(.6)
+
+    accent = lambda: out("gsettings", "get", "org.gnome.desktop.interface", "accent-color").strip("'")
+    out("gsettings", "set", "org.gnome.desktop.interface", "accent-color", "slate")
+    names = []
+    for image in sorted(pathlib.Path("/usr/share/backgrounds").glob("*.png"))[:3]:
+        out("caelestia", "wallpaper", "set", str(image)); time.sleep(2.5); names.append(accent())
+    check("the accent colour follows the wallpaper", lambda: set(names) != {"slate"})
+
+    js("Main.notify('From GNOME itself','hello');1")
+    check("GNOME's own notifications reach Caelestia", lambda: js(f"[...{EXT}._notifications._ids].some(([n,id])=>n.title==='From GNOME itself'&&id>0)"))
+    time.sleep(1); shot("notification")
+    check("and GNOME shows no banner for them", lambda: js("!Main.messageTray._banner"))
+    sidebar = lambda: ipc("drawers", "isOpen", "sidebar")
+    js(f"{WIN}.activate(0);1"); move(W / 2, 200); time.sleep(6) # until the banner is gone
+    check("the list of notifications is closed", sidebar, "0")
+    move(W - 2, 60); move(W - 1, 62)
+    check("the corner opens it", sidebar, "1"); time.sleep(1); shot("corner")
+    check("and the keyboard stays with the window", lambda: js(FOCUS), "Test, window")
+    move(W - 150, 300); time.sleep(.5)
+    check("it stays while the cursor is on it", sidebar, "1")
+    move(W / 2, 400)
+    check("and closes after that", sidebar, "0"); time.sleep(1)
+    move(W - 2, 60); move(W - 1, 62)
+    check("it opens again", sidebar, "1")
+    ipc("notifs", "clear")
+    check("and closes with the last notification", sidebar, "0"); time.sleep(1)
+    move(W / 2, 200); time.sleep(.3); move(W - 2, 60); move(W - 1, 62); time.sleep(1); shot("corner-empty")
+    check("without any, the corner does nothing", sidebar, "0")
+    move(W / 2, 200); setting(pinned=[])
+    window.kill(); time.sleep(1.5); ipc("nexus", "close"); shot("no-apps")
+    js("Main.extensionManager.disableExtension('caelestia-gnome@local');1"); time.sleep(1.5)
+    check("without Caelestia, dialogs look like GNOME's", lambda: css(d + ".dialogLayout._dialog", "background_color") != colour("surfaceContainer"))
+    window.kill()
+finally:
+    finish(session)
+report()
