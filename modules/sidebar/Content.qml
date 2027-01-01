@@ -9,6 +9,7 @@ Item {
 
     required property Props props
     required property ScreenState screenState
+    property bool aboveUtilities: true
 
     ColumnLayout {
         id: layout
@@ -32,6 +33,7 @@ Item {
         }
 
         StyledRect {
+            visible: root.aboveUtilities
             Layout.topMargin: Tokens.padding.large - layout.spacing
             Layout.fillWidth: true
             implicitHeight: 1

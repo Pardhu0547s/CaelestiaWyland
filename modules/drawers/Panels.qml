@@ -148,6 +148,7 @@ Item {
         id: sidebar
 
         screenState: root.screenState
+        aboveUtilities: utilities.visible
 
         anchors.top: notifications.bottom
         anchors.bottom: utilities.top

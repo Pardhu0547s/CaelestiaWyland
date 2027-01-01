@@ -80,7 +80,9 @@ setting `replace-notifications` turns this off.
 
 ## Notifications
 
-They pop up at the top right and stay in the sidebar, which Super+Alt+S opens. To open it with the
+They pop up at the top right and stay in the sidebar, which Super+Alt+S opens. Unlike
+elsewhere, the sidebar does not open the utilities below them; those are at the bottom right
+(Super+Alt+U). To open it with the
 pointer in that corner, turn on hovering for the sidebar in the settings, or set
 `"sidebar": { "showOnHover": true }` in `~/.config/caelestia/shell.json`.
 
