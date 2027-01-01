@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""End-to-end test of the panel buttons of other extensions in Caelestia's bar."""
+from testlib import *
+os.environ["PANEL_BUTTON"] = "true"
+
+def hypr(*args):
+    return out(dir / "home/.local/lib/caelestia-gnome/bin/hyprctl", *args)
+def listed():
+    return json.loads(hypr("-j", "panelitems"))
+items = lambda: [(i["id"], i["text"], i["icon"].rpartition("/")[2]) for i in listed()]
+def shot(name):
+    time.sleep(1.5); subprocess.run([here / "test-shot", dir, dir / name])
+EARLY = "Main.panel.statusArea['early@test']"
+
+session = start()
+try:
+    ready(session); plug_mouse()
+    check("GNOME's own buttons are not listed", items, [("early@test", "Early", "")])
+    move(W // 2, H // 2); shot("panel-early.png")
+    click(30, H - 168)
+    check("a button from before the shell started is in the bar", lambda: js(EARLY + ".menu.isOpen"))
+    key(ESC); key(ESC); time.sleep(0.5); js(EARLY + ".destroy();1"); time.sleep(0.5)
+
+    js("Promise.all(['panelMenu','popupMenu'].map(m=>import(`resource:///org/gnome/shell/ui/${m}.js`))).then(([P,M])=>{"
+       "const St=imports.gi.St; const add=(role,name,child)=>{const b=new P.Button(0.5,name,false); b.add_child(child);"
+       "b.menu.addMenuItem(new M.PopupMenuItem(name)); Main.panel.addToStatusArea(role,b,0,'right'); return b;};"
+       "globalThis.T={icon:add('icon@test','Icon',new St.Icon({icon_name:'network-wireless-hotspot-symbolic'}))};"
+       "T.label=new St.Label({text:'First'}); T.text=add('text@test','Text',T.label);});1")
+    ICON = ("icon@test", "", "network-wireless-hotspot-symbolic.svg")
+    check("the shell hears of new buttons", items, [("text@test", "First", ""), ICON])
+    js("T.label.text='Second one';1")
+    check("and of their changes", items, [("text@test", "Second one", ""), ICON])
+    shot("panel-items.png")
+    menus = lambda: js("JSON.stringify([T.icon.menu.isOpen,T.text.menu.isOpen])")
+    click(30, H - 163)
+    check("clicking the icon in the bar opens its menu", menus, [True, False])
+    shot("panel-menu.png")
+    check("next to the bar", lambda: js("const [x,y]=T.icon.menu.box.get_transformed_position();"
+          f"JSON.stringify([x>=60&&x<90,y>{H // 2}&&y+T.icon.menu.box.height<={H}])"), [True, True])
+    scheme = dir / "home/.local/state/caelestia/scheme.json"
+    surface = lambda: json.loads(scheme.read_text())["colours"]["surface"]
+    background = lambda menu: js(f"T.{menu}.menu.box.get_theme_node().get_background_color().to_string()")[1:7]
+    check("in Caelestia's colours", lambda: background("icon") == surface())
+    click(W // 2, H // 2)
+    check("clicking elsewhere closes it", menus, [False, False])
+    time.sleep(0.5)
+    check("a menu that opens elsewhere keeps GNOME's colours", lambda: background("icon") != surface())
+    click(30, H - 210)
+    check("the text opens the other menu", menus, [False, True])
+    key(ESC)
+    check("Escape closes it", menus, [False, False])
+    opacity = lambda: [i["opacity"] for i in listed() if i["id"] == "icon@test"]
+    check("an icon is opaque", opacity, [1.0])
+    js("T.icon.get_first_child().opacity=110;1")
+    check("unless its extension makes it faint", opacity, [0.43])
+    js("T.icon.container.visible=false;1")
+    check("a hidden button leaves the bar", items, [("text@test", "Second one", "")])
+    js("T.icon.container.visible=true;T.text.destroy();1")
+    check("so does a removed one", items, [ICON])
+    js("Main.sessionMode.pushMode('unlock-dialog');1")
+    check("none are listed while locked", items, [])
+    js("Main.sessionMode.popMode('unlock-dialog');1")
+    check("they are back after unlocking", items, [ICON], timeout=10)
+    os.kill(js(f"{EXT}._pid"), signal.SIGKILL)
+    time.sleep(1)
+    check("and after a crash", items, [ICON], timeout=20)
+    js("Main.extensionManager.disableExtension('caelestia-gnome@local');1")
+    check("turning Caelestia off brings the panel back", lambda: js("Main.layoutManager.panelBox.visible"))
+    js("T.icon.menu.open();1"); time.sleep(0.5)
+    check("where the menu opens again", lambda: js("T.icon.menu.box.get_transformed_position()[1]<100"))
+    check("the menus' colours are gone", lambda: (dir / "run/caelestia-gnome-menu.css").exists(), False)
+finally:
+    finish(session)
+report("shell stopped after")

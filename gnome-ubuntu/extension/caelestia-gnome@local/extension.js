@@ -17,6 +17,7 @@ import * as KeyboardStatus from 'resource:///org/gnome/shell/ui/status/keyboard.
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {LockScreen} from './lock.js';
+import {PanelItems} from './panel.js';
 
 // Free in a default Ubuntu session. Tapping Super opens the launcher.
 const SHORTCUTS = {
@@ -111,8 +112,10 @@ export default class CaelestiaExtension extends Extension {
             wallpaper: monitor => this._windowOn(monitor, m => m.ns === 'caelestia-background'),
             changed: () => this._syncPanel(),
         });
+        this._panelItems = new PanelItems(this.path, changed);
         Main.sessionMode.connectObject('updated', () => {
             this._syncPanel();
+            changed();
             if (Main.sessionMode.isLocked && this._grab.length > 0) {
                 this._grab = [];
                 this._send({t: 'cleared'});
@@ -168,6 +171,8 @@ export default class CaelestiaExtension extends Extension {
         this._lock.destroy();
         this._lock = null;
         this._deactivate();
+        this._panelItems.destroy();
+        this._panelItems = null;
         this._unfixTray?.();
         this._unfixTray = null;
         for (const t of this._timers)
@@ -332,6 +337,9 @@ export default class CaelestiaExtension extends Extension {
             else
                 this._toggleSpecial(m.name);
             break;
+        case 'panel-open':
+            this._panelItems.open(m.id);
+            break;
         case 'animations':
             this._setAnimations(m.on);
             break;
@@ -485,6 +493,7 @@ export default class CaelestiaExtension extends Extension {
             this._floatStopButtons();
         else if (!float && this._stopButtons)
             this._restoreStopButtons();
+        this._queueState();
     }
 
     // Moves GNOME's stop buttons out of the hidden panel, next to Caelestia's bar
@@ -994,7 +1003,9 @@ export default class CaelestiaExtension extends Extension {
             if (scale)
                 brightness[name] = Math.round(scale.value * 1000) / 1000;
         }
-        this._send({t: 'state', brightness, monitors, workspaces, windows, special: this._special, active: focus, kb: this._keyboard(), cursor: {x, y}});
+        // Buttons of other extensions, which are out of sight while GNOME's panel is hidden
+        const panel = this._active && !Main.sessionMode.isLocked ? this._panelItems.list() : [];
+        this._send({t: 'state', brightness, panel, monitors, workspaces, windows, special: this._special, active: focus, kb: this._keyboard(), cursor: {x, y}});
     }
 
     // ---- Clipboard history ----

@@ -128,6 +128,11 @@ shows other ones by name. Changing workspace hides them again.
 
 Game mode turns off GNOME's animations. The rest of what it does on Hyprland does not exist here.
 
+## Other extensions
+
+Buttons that other extensions add to GNOME's top panel show up above the network icon in Caelestia's bar.
+Clicking one opens the extension's own menu in Caelestia's colours. Tray icons stay in Caelestia's tray.
+
 ## Login screen (optional)
 
 ```sh
@@ -150,6 +155,9 @@ password (they need the `dbus-daemon` package):
 ./gnome-ubuntu/tests/test-login
 ./gnome-ubuntu/tests/test-special
 ./gnome-ubuntu/tests/test-capture
+./gnome-ubuntu/tests/test-panel
+./gnome-ubuntu/tests/test-weather
+./gnome-ubuntu/tests/test-restart
 ```
 
 ## Turning it off

@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""End-to-end test of logging in again after a shutdown, and after the power was cut."""
+from testlib import *
+os.environ["KEEP"] = "1"
+state = dir / "home/.local/state/caelestia"
+wallpaper = sorted(pathlib.Path("/usr/share/backgrounds").glob("*.*g"))[-1]
+owner = lambda name: out("gdbus", "call", "--session", "-d", "org.freedesktop.DBus", "-o", "/org/freedesktop/DBus",
+                         "-m", "org.freedesktop.DBus.GetNameOwner", name)
+def cut_power(session):
+    os.killpg(session.pid, signal.SIGKILL); session.wait(); time.sleep(1)
+def clear_run():
+    """The computer starts with an empty runtime directory. The rest in it are mounts and links."""
+    for name in ("hypr", "quickshell", "caelestia-gnome"):
+        shutil.rmtree(dir / "run" / name, ignore_errors=True)
+    for f in (dir / "run").glob("wayland-test*"):
+        f.unlink()
+
+session = start()
+try:
+    ready(session)
+    out("caelestia", "scheme", "set", "-n", "dynamic")
+    out("caelestia", "wallpaper", "set", str(wallpaper))
+    check("a wallpaper is set", (state / "wallpaper/path.txt").read_text, str(wallpaper))
+    js("imports.gi.St.Clipboard.get_default().set_text(imports.gi.St.ClipboardType.CLIPBOARD,'kept over a restart');1")
+    check("something is copied", lambda: "kept over a restart" in out("cliphist", "list"))
+    time.sleep(3)
+    colours, windows = (state / "scheme.json").read_text(), js(f"{EXT}._windows.size")
+    for how in ("shutdown", "power cut", "power cut with leftovers"):
+        print(f"-- after a {how}")
+        if how == "shutdown":
+            finish(session)
+        else:
+            cut_power(session)
+        if "leftovers" not in how:
+            clear_run()
+        session = start(); began = time.time()
+        ready(session)
+        print(f"      up after {time.time() - began:.1f} s")
+        check("every window is there", lambda: js(f"{EXT}._windows.size"), windows)
+        check("the GNOME panel is hidden", lambda: js("Main.layoutManager.panelBox.visible"), False)
+        check("the wallpaper is kept", (state / "wallpaper/path.txt").read_text, str(wallpaper))
+        check("so are the colours", lambda: (state / "scheme.json").read_text() == colours)
+        check("and the clipboard history", lambda: "kept over a restart" in out("cliphist", "list"))
+        check("Caelestia shows the notifications", lambda: owner("org.freedesktop.Notifications") not in
+              ("", owner("org.gnome.Shell.Notifications")), timeout=10)
+        key(ESC); time.sleep(0.5) # the first key of a new virtual keyboard gets lost
+        is_open = lambda: ipc("drawers", "isOpen", "launcher")
+        check("the launcher is closed", is_open, "0")
+        key(SUPER)
+        check("Super opens the launcher", is_open, "1")
+        key(SUPER)
+        check("and closes it", is_open, "0")
+finally:
+    os.environ.pop("KEEP")
+    finish(session)
+report()

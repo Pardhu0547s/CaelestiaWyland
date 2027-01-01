@@ -38,7 +38,28 @@ if [[ ${2-} != inner ]]; then
     echo '{"uuid":"early@localhost","name":"t","description":"t","shell-version":["51"]}' > "$ext/early@localhost/metadata.json"
     echo 'export default class { enable() {} disable() {} }' > "$ext/early@localhost/extension.js"
     echo '{"uuid":"helper@localhost","name":"t","description":"t","shell-version":["51"],"session-modes":["user","unlock-dialog","gdm"]}' > "$ext/helper@localhost/metadata.json"
-    echo 'export default class { enable() { global.context.unsafe_mode = true; } disable() {} }' > "$ext/helper@localhost/extension.js"
+    # Its button is there before the shell starts, like those of real extensions at login
+    cat > "$ext/helper@localhost/extension.js" <<'JS'
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+export default class {
+    enable() {
+        global.context.unsafe_mode = true;
+        if (!GLOBAL_BUTTON || Main.sessionMode.currentMode !== 'user' || Main.panel.statusArea['early@test'])
+            return;
+        const button = new PanelMenu.Button(0.5, 'Early', false);
+        button.add_child(new St.Label({text: 'Early'}));
+        button.menu.addMenuItem(new PopupMenu.PopupMenuItem('Early'));
+        Main.panel.addToStatusArea('early@test', button, 0, 'right');
+    }
+
+    disable() {}
+}
+JS
+    sed -i "s/GLOBAL_BUTTON/${PANEL_BUTTON:-false}/" "$ext/helper@localhost/extension.js"
     if [[ ! -e $home/.config/quickshell/caelestia ]]; then
         cp "$here"/config/*.json "$home/.config/caelestia/"
         # Never authenticate against the real account. This copy only knows the password "Test1y".
@@ -46,6 +67,12 @@ if [[ ${2-} != inner ]]; then
         mkdir -p "$shell"
         (cd "$repo" && cp -r assets components daemons modules services utils shell.qml "$shell/")
         for p in "$here"/shell-patches/*.patch; do patch -d "$shell" -p1 -s --no-backup-if-mismatch < "$p"; done
+        # A server of the test answers in place of the weather services
+        if [[ -n ${WEATHER-} ]]; then
+            sed -i -E "s#https?://(ip-api.com|api.open-meteo.com|geocoding-api.open-meteo.com)#$WEATHER#
+                s#^    id: root\$#&\n    IpcHandler { target: \"weather\"; function now(): string { return root.city + \" \" + root.cc?.tempC; } }#" \
+                "$shell/services/Weather.qml"
+        fi
         printf '#!/bin/sh\n[ "$(tr -d "\\000")" = Test1y ]\n' > "$dir/check-password"
         chmod +x "$dir/check-password"
         for name in fprint howdy visage; do echo "auth required pam_deny.so" > "$shell/assets/pam.d/$name"; done

@@ -86,6 +86,16 @@ fn window_ws(w: &Value) -> String {
     w["wsName"].as_str().map(String::from).unwrap_or_else(|| w["ws"].to_string())
 }
 
+/// The buttons other extensions added to GNOME's panel. Not a Hyprland event either:
+/// PanelItems.qml listens for it. JSON escapes newlines.
+fn panel_event(state: &Value) -> String {
+    format!("panelitems>>{}", panel(state))
+}
+
+fn panel(state: &Value) -> Value {
+    Some(&state["panel"]).filter(|p| p.is_array()).cloned().unwrap_or(json!([]))
+}
+
 /// Lists the events that lead from one state to the next.
 fn diff(old: &Value, new: &Value) -> Vec<String> {
     let mut ev = Vec::new();
@@ -171,6 +181,9 @@ fn diff(old: &Value, new: &Value) -> Vec<String> {
     if old["brightness"] != new["brightness"] {
         ev.push(format!("gnomebrightness>>{}", new["brightness"]));
     }
+    if old["panel"] != new["panel"] {
+        ev.push(panel_event(new));
+    }
     for name in omon.keys().filter(|n| !nmon.contains_key(*n)) {
         ev.push(format!("monitorremovedv2>>{name}"));
         ev.push(format!("monitorremoved>>{name}"));
@@ -222,6 +235,9 @@ fn preview_window(req: &str) -> Option<String> {
 
 /// Turns a dispatcher call into a message for the extension.
 fn dispatch(req: &str) -> Option<Value> {
+    if let Some(id) = req.strip_prefix("gnome.panel.open(").and_then(|r| r.strip_suffix(')')) {
+        return Some(json!({"t": "panel-open", "id": serde_json::from_str::<String>(id).ok()?}));
+    }
     let call = req.strip_prefix("hl.dsp.")?;
     let name = call.split('(').next()?;
     let window = || lua_arg(call, "window").map(|w| w.trim_start_matches("address:").trim_start_matches("0x").to_string());
@@ -318,9 +334,13 @@ impl Hypr {
 
     pub fn serve(&mut self, ready: &[libc::pollfd]) {
         if ready[1].revents != 0 {
-            while let Ok((s, _)) = self.events.accept() {
+            while let Ok((mut s, _)) = self.events.accept() {
                 let _ = s.set_write_timeout(Some(Duration::from_millis(200)));
-                self.listeners.push(s);
+                // The buttons may have changed after the shell asked for them, but before it
+                // listened: both happen while its bar appears, which hides GNOME's panel
+                if s.write_all(format!("{}\n", panel_event(&self.state)).as_bytes()).is_ok() {
+                    self.listeners.push(s);
+                }
             }
         }
         if ready[0].revents != 0 {
@@ -405,6 +425,7 @@ impl Hypr {
             return "ok".into();
         }
         let out = match cmd {
+            "panelitems" => panel(&self.state),
             "brightness" => self.state["brightness"].clone(),
             "status" => json!({"configProvider": "lua"}),
             "monitors" => {
@@ -555,6 +576,16 @@ mod tests {
         b["brightness"] = json!({"eDP-1": 0.5});
         assert_eq!(diff(&a, &b), [r#"gnomebrightness>>{"eDP-1":0.5}"#]);
         assert_eq!(diff(&b, &b), Vec::<String>::new());
+    }
+
+    #[test]
+    fn panel_items() {
+        let (a, mut b) = (state(1, json!([]), ""), state(1, json!([]), ""));
+        b["panel"] = json!([{"id": "a@b.c", "text": "1\n2"}]);
+        assert_eq!(diff(&a, &b), [r#"panelitems>>[{"id":"a@b.c","text":"1\n2"}]"#]);
+        assert_eq!(panel_event(&a), "panelitems>>[]");
+        assert_eq!(dispatch(r#"gnome.panel.open("a@b.c")"#), Some(json!({"t": "panel-open", "id": "a@b.c"})));
+        assert_eq!(dispatch("gnome.panel.open(1)"), None);
     }
 
     #[test]
