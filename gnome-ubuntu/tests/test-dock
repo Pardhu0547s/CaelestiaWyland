@@ -93,6 +93,13 @@ try:
         js(f"(()=>{{const d={dash};d.iconSize={size};d.emit('icon-size-changed');d._box.get_children().forEach(c=>c.child?._delegate?.icon?.setIconSize({size}))}})()"); time.sleep(.4)
         check(f"GNOME's bar of open apps fits around icons of {size}", lambda: js(f"{dash}._background.height-{dash}._box.get_children()[0].child._delegate.icon.height"), 24)
     check("in Caelestia's colours", lambda: css(dash + "._background", "background_color"), colour("surfaceContainer"))
+    # Where the cursor is on an app, only its icon is highlighted and not the space down to the edge
+    tile = f"{dash}._box.get_children()[0].child"
+    x, y, w, h = js(f"(()=>{{const i={tile}._delegate.icon,[x,y]=i.get_transformed_position();return JSON.stringify([x,y,i.width,i.height])}})()")
+    move(x + w / 2, y + h / 2)
+    check("the cursor highlights an app", lambda: css(f"{tile}._delegate.icon", "background_color"), colour("surfaceContainerHighest"))
+    time.sleep(.5); shot("overview-hover")
+    check("but not what is around its icon", lambda: js(f"{tile}.hover&&{tile}.get_theme_node().get_background_color().alpha"), 0)
     bar = lambda: js(f"{dash}._background.visible")
     check("the bar is seen", bar, True)
     favourites = out("gsettings", "get", "org.gnome.shell", "favorite-apps")
