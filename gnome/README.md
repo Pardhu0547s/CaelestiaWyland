@@ -82,8 +82,8 @@ setting `replace-notifications` turns this off.
 
 Caelestia's screenshot tool saves to `Pictures/Screenshots`; the launcher has it too (`>`).
 The idea and the colour picker come from the [Ubuntu version](../gnome-ubuntu). Only Caelestia
-itself can read the screen through the bridge. As on Hyprland, though, its own socket takes
-requests for screenshots from your other programs, without GNOME's prompt for permission.
+itself can read the screen through the bridge. Other programs can ask it to open the tool, but
+nothing is saved or copied until you select an area.
 
 ## Lock screen
 
