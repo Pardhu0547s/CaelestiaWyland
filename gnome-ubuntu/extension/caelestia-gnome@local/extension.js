@@ -645,7 +645,7 @@ export default class CaelestiaExtension extends Extension {
     }
 
     // The background of GNOME's dash is as high as the button that is hidden now, which no
-    // longer follows the size of the icons
+    // longer follows the size of the icons. Without any icons it would be a narrow strip.
     _sizeDash(dash) {
         const sizer = dash._background.get_first_child();
         const constraint = sizer.get_constraints().find(c => c.coordinate === Clutter.BindCoordinate.HEIGHT);
@@ -658,9 +658,14 @@ export default class CaelestiaExtension extends Extension {
         };
         const id = dash.connect('icon-size-changed', size);
         size();
+        const show = () => (dash._background.visible = dash._box.get_n_children() > 0);
+        const ids = ['child-added', 'child-removed'].map(s => dash._box.connect(s, show));
+        show();
         this._unsizeDash = () => {
             this._unsizeDash = () => {};
             dash.disconnect(id);
+            ids.forEach(i => dash._box.disconnect(i));
+            dash._background.show();
             sizer.set_height(-1);
             sizer.add_constraint(constraint);
         };
