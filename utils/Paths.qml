@@ -23,6 +23,13 @@ Singleton {
         return toLocalFile(path.replace(/~|(\$({?)HOME(}?))+/, home));
     }
 
+    // Names can contain characters that mean something else in an address, such as #
+    function imageUrl(path: string): string {
+        const full = path.trim().replace(/^(~|\$HOME|\$\{HOME\})(?=\/)/, home);
+        const local = full.startsWith("/") ? full : absolutePath(full);
+        return local.startsWith("/") ? `file://${local.split("/").map(encodeURIComponent).join("/")}` : local;
+    }
+
     function shortenHome(path: string): string {
         return path.replace(home, "~");
     }

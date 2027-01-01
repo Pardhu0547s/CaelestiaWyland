@@ -59,6 +59,8 @@ the launcher for other colours.
 The settings (Wallpaper & style) can change the wallpaper by themselves, every 5 minutes up to once a
 day. All of them are shown once before one comes again, and damaged ones are left out.
 
+Animations on the same page changes the GIFs in the power menu and the dashboard.
+
 Caelestia can also colour other apps (GTK, Qt, terminals, btop and more) by overwriting their
 theme files. `install` turns that off; `theme.targets` in `~/.config/caelestia/config.json` has
 a switch for each.
@@ -171,6 +173,7 @@ It replaces other extensions on the login screen.
     gnome/scripts/test-hotplug # plugging in a monitor
     gnome/scripts/test-clock   # the clock on the desktop, on different wallpapers
     gnome/scripts/test-slideshow # changing the wallpaper by itself
+    gnome/scripts/test-gifs    # other animations in the power menu
     gnome/scripts/test-wifi    # joining networks, with a stand-in for NetworkManager
     gnome/scripts/test-weather # a network that is not ready at login, and unknown cities
     gnome/scripts/test-lock    # the lock screen, with a fake password

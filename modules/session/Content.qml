@@ -60,7 +60,7 @@ Column {
             playing: visible
             asynchronous: true
             speed: Config.general.sessionGifSpeed
-            source: Paths.absolutePath(Config.paths.sessionGif)
+            source: Paths.imageUrl(Config.paths.sessionGif)
             fillMode: AnimatedImage.PreserveAspectFit
         }
     }

@@ -195,10 +195,19 @@ PageBase {
         ToggleRow {
             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
 
-            last: true
             text: Tr.tr("Dark theme")
             source: Colours.mode === ColoursImpl.Dark
             onToggled: Colours.setMode(checked ? ColoursImpl.Dark : ColoursImpl.Light)
+        }
+
+        NavRow {
+            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+
+            last: true
+            icon: "gif_box"
+            text: Tr.tr("Animations")
+            subtext: Tr.tr("In the power menu and the dashboard")
+            onClicked: root.nState.openSubPage(4)
         }
     }
 }
