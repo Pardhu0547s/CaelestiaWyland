@@ -73,6 +73,30 @@ Singleton {
         Monitor {}
     }
 
+    // GNOME handles the brightness keys, so that the brightness also changes from outside
+    Process {
+        running: true
+        command: ["sh", "-c", "ls /sys/class/backlight/*/brightness | head -n1"]
+        stdout: StdioCollector {
+            onStreamFinished: backlight.path = text.trim()
+        }
+    }
+
+    FileView {
+        id: backlight
+
+        watchChanges: true
+        printErrors: false
+        onFileChanged: outsideChange.restart()
+    }
+
+    Timer {
+        id: outsideChange
+
+        interval: 100
+        onTriggered: root.monitors.filter(m => !m.isDdc && !m.isAppleDisplay).forEach(m => m.initBrightness())
+    }
+
     Process {
         running: true
         command: ["sh", "-c", "asdbctl get"] // To avoid warnings if asdbctl is not installed

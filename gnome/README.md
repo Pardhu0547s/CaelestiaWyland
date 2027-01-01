@@ -1,7 +1,8 @@
 # Caelestia on GNOME (Wayland)
 
 Runs Caelestia on GNOME Shell. Its QML is the original but for a few additions: other
-extensions' buttons in the bar, scrolling through wallpapers, a clearer lock screen. Mutter has neither layer-shell nor
+extensions' buttons in the bar, scrolling through wallpapers, a clearer lock screen, and
+following GNOME's brightness keys. Mutter has neither layer-shell nor
 Hyprland's IPC, so the first two of these pieces supply them:
 
 - `bridge/` (Rust) starts Quickshell and proxies its Wayland connection. It implements
