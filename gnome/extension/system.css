@@ -30,6 +30,8 @@
 /* The overview */
 #overviewGroup { background-color: @surface@; color: @onSurface@; }
 #dash .dash-background { background-color: @surfaceContainer@; border-radius: 28px; }
+/* Only the icon is highlighted, as what is around it reaches the edge of the screen. The search results have the whole tile */
+#dash .dash-item-container .overview-tile, #dash .dash-item-container .overview-tile:hover, #dash .dash-item-container .overview-tile:focus, #dash .dash-item-container .overview-tile:active, #dash .dash-item-container .overview-tile:selected, #dash .dash-item-container .overview-tile:highlighted, #dash .dash-item-container .overview-tile:checked { background-color: transparent; }
 #dash .dash-item-container .overview-tile .overview-icon { background-color: transparent; color: @onSurface@; border-radius: 18px; }
 #dash .dash-item-container .overview-tile:hover .overview-icon, #dash .dash-item-container .overview-tile:focus .overview-icon, #dash .dash-item-container .overview-tile:focus .overview-icon:hover { background-color: @surfaceContainerHighest@; box-shadow: none !important; }
 #dash .dash-item-container .overview-tile:active .overview-icon, #dash .dash-item-container .overview-tile:active .overview-icon:hover, #dash .dash-item-container .overview-tile:active .overview-icon:focus { background-color: @secondaryContainer@; }

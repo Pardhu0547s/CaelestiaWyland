@@ -12,10 +12,6 @@ profile=$root/etc/dconf/profile/gdm
 # The app GDM Settings deletes all files that come after its own, 95-gdm-settings, including locks
 settings=$db/gdm.d/90-caelestia-login
 former=("$db/gdm.d/96-caelestia-login" "$db/gdm.d/locks/96-caelestia-login")
-# Fluid Glass turns itself on here with a file that wins over ours, and a service rewrites it
-fluid=$db/gdm.d/99-fluid-glass
-fluid_unit=fluid-glass-login-sync.path
-aside=$root/var/lib/caelestia-login
 
 if [[ $EUID != 0 && -z $root ]]; then
     echo "run this with sudo" >&2
@@ -34,17 +30,10 @@ compile() {
     chmod 644 "$new"
     mv -f "$new" "$db/gdm"
 }
-unit() {
-    [[ -n $root || ! -e /etc/systemd/system/$fluid_unit ]] || systemctl "$1" --now "$fluid_unit"
-}
 
 if [[ ${1-} == --uninstall ]]; then
     rm -rf "$extension"
     rm -f "$settings" "${former[@]}"
-    if [[ -e $aside/99-fluid-glass ]]; then
-        mv "$aside/99-fluid-glass" "$fluid"
-        unit enable
-    fi
     compile
     echo "Removed. The login screen is as before."
     exit
@@ -58,12 +47,6 @@ install -m 644 -t "$extension" "$source"/{extension.js,metadata.json,style.css}
 # Your current colours, read with your own rights
 if [[ $EUID == 0 ]]; then as_user=(runuser -u "$user" --); else as_user=(); fi
 "${as_user[@]}" cat "$scheme" > "$extension/scheme.json" || rm -f "$extension/scheme.json"
-if [[ -e $fluid ]]; then
-    unit disable
-    install -d "$aside"
-    mv "$fluid" "$aside/"
-    echo "Fluid Glass is off on the login screen. Its settings are kept in $aside."
-fi
 printf '[org/gnome/shell]\nenabled-extensions=["%s"]\ndisable-user-extensions=false\n' "$uuid" > "$settings"
 rm -f "${former[@]}"
 # Ubuntu's own profile does not read these settings

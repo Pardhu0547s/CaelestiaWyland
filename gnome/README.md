@@ -78,8 +78,6 @@ A button that has no menu of GNOME's kind is shown, but does nothing.
 Caelestia shows all of them, also those that GNOME and its apps send to GNOME Shell only. The
 setting `replace-notifications` turns this off.
 
-## Notifications
-
 They pop up at the top right and stay in the sidebar, which Super+Alt+S opens. Unlike
 elsewhere, the sidebar does not open the utilities below them; those are at the bottom right
 (Super+Alt+U). To open it with the
@@ -170,3 +168,4 @@ It replaces other extensions on the login screen.
     gnome/scripts/test-hotplug # plugging in a monitor
     gnome/scripts/test-lock    # the lock screen, with a fake password
     gnome/scripts/test-login   # colours and the login screen, with a fake GDM
+    gnome/scripts/test-session DIR  # only starts such a desktop, for trying things by hand

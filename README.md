@@ -542,7 +542,7 @@ For example, to automatically hide the bar on the monitor named `DP-1`:
             "showWindows": true,
             "showWindowsOnSpecialWorkspaces": true,
             "maxWindowIcons": 5,
-            "activeTrail": false,
+            "activeTrail": true,
             "displayType": "shapes",
             "specialDisplayType": "icons",
             "label": "  ",
@@ -821,7 +821,7 @@ For example, to automatically hide the bar on the monitor named `DP-1`:
         "maxFaceAuthTries": 3,
         "triggerFaceAuthOnWake": true,
         "hideNotifs": false,
-        "enableSessionControls": true
+        "enableSessionControls": false
     },
     "nexus": {
         "wallpapersPerRow": 4,

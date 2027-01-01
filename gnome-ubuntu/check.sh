@@ -43,9 +43,10 @@ echo "Installation"
 check "the bridge matches the project" cmp -s "$here/caelestia-gnome-bridge/target/release/caelestia-gnome-bridge" "$lib/caelestia-gnome-bridge"
 check "the extension matches the project" diff -rq "$here/extension/$uuid" "$ext"
 new=$(mktemp -d); trap 'rm -rf "$new"' EXIT
-(cd "$repo" && cp -r assets components daemons modules services utils "$new/")
+(cd "$repo" && cp -r assets components daemons modules services utils shell.qml "$new/")
 for p in "$here"/shell-patches/*.patch; do patch -d "$new" -p1 -s --no-backup-if-mismatch < "$p" > /dev/null; done
-same() { for part in assets components daemons modules services utils; do diff -rq "$new/$part" "$shell/$part" || return 1; done; }
+sed -i 's/settings.watchFiles: true/settings.watchFiles: false/' "$new/shell.qml" # as install-shell.sh does
+same() { for part in assets components daemons modules services utils shell.qml; do diff -rq "$new/$part" "$shell/$part" || return 1; done; }
 check "the shell matches the project" same
 for f in config.json shell.json gnome.json; do
     [[ ! -e $HOME/.config/caelestia/$f ]] || check "$f can be read" python3 -Im json.tool "$HOME/.config/caelestia/$f"
