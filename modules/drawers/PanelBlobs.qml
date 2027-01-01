@@ -20,6 +20,7 @@ Item {
 
     readonly property alias dashboard: dashBg
     readonly property alias launcher: launcherBg
+    readonly property alias dock: dockBg
     readonly property alias session: sessionBg
     readonly property alias sidebar: sidebarBg
     readonly property alias osd: osdBg
@@ -49,6 +50,13 @@ Item {
         id: dashBg
 
         panel: root.panels.dashboard
+        deformAmount: 0.1
+    }
+
+    PanelBg {
+        id: dockBg
+
+        panel: root.panels.dock
         deformAmount: 0.1
     }
 

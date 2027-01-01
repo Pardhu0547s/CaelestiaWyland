@@ -35,7 +35,8 @@ Item {
     function _buildXmlMap(xml) {
         const map = {};
 
-        const re = /<name>\s*([^<]+?)\s*<\/name>[\s\S]*?<description>\s*([^<]+?)\s*<\/description>/g;
+        // Only a layout's own entry: models and variants also have names and descriptions
+        const re = /<layout>\s*<configItem[^>]*>\s*<name>\s*([^<]+?)\s*<\/name>[\s\S]*?<description>\s*([^<]+?)\s*<\/description>/g;
 
         let m;
         while ((m = re.exec(xml)) !== null) {
@@ -138,7 +139,7 @@ Item {
     Process {
         id: xkbXmlBase
 
-        command: ["xmllint", "--xpath", "//layout/configItem[name and description]", "/usr/share/X11/xkb/rules/base.xml"]
+        command: ["cat", "/usr/share/X11/xkb/rules/base.xml"]
         stdout: StdioCollector {
             onStreamFinished: model._buildXmlMap(text)
         }
@@ -151,7 +152,7 @@ Item {
     Process {
         id: xkbXmlEvdev
 
-        command: ["xmllint", "--xpath", "//layout/configItem[name and description]", "/usr/share/X11/xkb/rules/evdev.xml"]
+        command: ["cat", "/usr/share/X11/xkb/rules/evdev.xml"]
         stdout: StdioCollector {
             onStreamFinished: model._buildXmlMap(text)
         }

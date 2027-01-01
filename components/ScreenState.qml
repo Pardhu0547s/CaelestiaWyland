@@ -12,6 +12,9 @@ PersistentProperties {
     property bool utilities
     property bool sidebar
 
+    // Text the launcher opens with
+    property string launcherQuery
+
     // Dashboard state
     property int dashboardTab
     property date dashboardDate: new Date()

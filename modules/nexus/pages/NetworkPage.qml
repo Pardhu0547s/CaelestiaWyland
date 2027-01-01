@@ -64,7 +64,7 @@ PageBase {
             text: Tr.tr("Wi-Fi")
             font: Tokens.font.body.medium
             horizontalPadding: Tokens.padding.largeIncreased
-            checked: Nmcli.wifiEnabled
+            source: Nmcli.wifiEnabled
             onToggled: Nmcli.enableWifi(checked)
         }
 
@@ -122,7 +122,7 @@ PageBase {
             text: Tr.tr("VPN")
             font: Tokens.font.body.medium
             horizontalPadding: Tokens.padding.largeIncreased
-            checked: VPN.connected
+            source: VPN.connected
             // Connectable as long as there's a provider and we're not mid-switch.
             disabled: VPN.connecting || VPN.disconnecting || VPN.providers.length === 0
             onToggled: VPN.toggle()
@@ -284,7 +284,7 @@ PageBase {
                                 StyledText {
                                     Layout.alignment: Qt.AlignRight
                                     text: provider.modelData.interface
-                                    color: Colours.palette.outline
+                                    color: Colours.palette.onSurfaceVariant
                                     font: Tokens.font.label.small
                                     elide: Text.ElideRight
                                     horizontalAlignment: Text.AlignRight
@@ -317,7 +317,7 @@ PageBase {
 
                                     StyledText {
                                         text: Tr.tr("%1 ms").arg(VPN.pingMs)
-                                        color: Colours.palette.outline
+                                        color: Colours.palette.onSurfaceVariant
                                         font: Tokens.font.label.small
                                         elide: Text.ElideRight
                                         horizontalAlignment: Text.AlignRight

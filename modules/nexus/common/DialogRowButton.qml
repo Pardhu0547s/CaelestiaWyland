@@ -191,7 +191,7 @@ Item {
                         active: root.separateContent
                         sourceComponent: StyledRect {
                             implicitHeight: 1
-                            color: Colours.palette.outline
+                            color: Colours.palette.onSurfaceVariant
                         }
                     }
 
@@ -209,7 +209,7 @@ Item {
                         active: root.separateContent
                         sourceComponent: StyledRect {
                             implicitHeight: 1
-                            color: Colours.palette.outline
+                            color: Colours.palette.onSurfaceVariant
                         }
                     }
 

@@ -32,7 +32,7 @@ PageBase {
 
         ToggleRow {
             text: Tr.trCtx("Muted", "audio output muted")
-            checked: Audio.muted
+            source: Audio.muted
             onToggled: Audio.setStreamMuted(Audio.sink, checked)
         }
 
@@ -59,7 +59,7 @@ PageBase {
 
         ToggleRow {
             text: Tr.trCtx("Muted", "audio input muted")
-            checked: Audio.sourceMuted
+            source: Audio.sourceMuted
             onToggled: Audio.setStreamMuted(Audio.source, checked)
         }
 

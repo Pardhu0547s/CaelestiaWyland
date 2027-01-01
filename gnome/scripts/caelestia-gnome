@@ -10,7 +10,7 @@ unset WAYLAND_SOCKET # stale if this was started from an application
 
 # The shell starts applications with the values from before this, see quickshell-app-environment.patch.
 if [[ -z ${CAELESTIA_GNOME_ENV-} ]]; then
-    export CAELESTIA_GNOME_ENV="PATH QML_IMPORT_PATH QT_PLUGIN_PATH FONTCONFIG_FILE QT_QPA_PLATFORM HYPRLAND_INSTANCE_SIGNATURE CAELESTIA_GNOME_SHELL CAELESTIA_QALCULATE_DIR"
+    export CAELESTIA_GNOME_ENV="PATH QML_IMPORT_PATH QT_PLUGIN_PATH FONTCONFIG_FILE QT_QPA_PLATFORM HYPRLAND_INSTANCE_SIGNATURE CAELESTIA_GNOME_SHELL CAELESTIA_QALCULATE_DIR QT_WAYLAND_DISABLE_WINDOWDECORATION"
     for name in $CAELESTIA_GNOME_ENV; do
         [[ ! -v $name ]] || export "CAELESTIA_GNOME_ENV_$name=${!name}"
     done
@@ -98,10 +98,25 @@ if [[ ! -e $HOME/.face || -L $HOME/.face ]]; then
 fi
 
 export QT_QPA_PLATFORM=wayland
+export QT_WAYLAND_DISABLE_WINDOWDECORATION=1 # the settings have a title and a close button of their own
 # The calculator looks for exchange rates here. Qalculate! keeps newer ones in the same place.
 rates=${XDG_DATA_HOME:-$HOME/.local/share}/qalculate
 for file in eurofxref-daily.xml rates.json; do
     [[ -e $rates/$file ]] || { mkdir -p "$rates" && cp "$prefix/share/qalculate/$file" "$rates/"; } || true
 done
+
+# The dock starts with the apps that are pinned in GNOME.
+dock=${XDG_CONFIG_HOME:-$HOME/.config}/caelestia/dock.json
+if [[ ! -e $dock ]]; then
+    python3 - "$dock" <<'PY' || true
+import json, os, sys
+from gi.repository import Gio
+pinned = [a.removesuffix(".desktop") for a in Gio.Settings.new("org.gnome.shell").get_strv("favorite-apps")]
+if pinned:  # without any, Caelestia has its own list
+    os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True)
+    with open(sys.argv[1], "w") as f:
+        json.dump({"enabled": True, "show": "free", "iconSize": 44, "pinned": pinned}, f, indent=4)
+PY
+fi
 
 exec "$bridge" -- qs -p "$shell" "$@"

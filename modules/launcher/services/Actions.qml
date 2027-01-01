@@ -17,7 +17,7 @@ Searcher {
         return search.slice(GlobalConfig.launcher.actionPrefix.length);
     }
 
-    // What this port adds. GNOME has to start these, see `gnome.tool` in the bridge
+    // What this port adds. GNOME has to start those with "gnome", see `gnome.tool` in the bridge
     readonly property list<var> gnomeActions: [
         {
             name: "Screenshot",
@@ -36,6 +36,24 @@ Searcher {
             icon: "colorize",
             description: "Copy the colour of a pixel",
             command: ["gnome", "pick-colour"]
+        },
+        {
+            name: "Clipboard",
+            icon: "content_paste",
+            description: "Copy something from the clipboard history",
+            command: ["autocomplete", "clip"]
+        },
+        {
+            name: "Clear clipboard",
+            icon: "delete_sweep",
+            description: "Delete the whole clipboard history",
+            command: ["cliphist", "wipe"]
+        },
+        {
+            name: "Emoji",
+            icon: "mood",
+            description: "Find an emoji and copy it",
+            command: ["autocomplete", "emoji"]
         }
     ]
 

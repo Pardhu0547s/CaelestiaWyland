@@ -116,6 +116,10 @@ LazyLoader {
         contentItem.Keys.onUpPressed: folderContents.navUp()
         contentItem.Keys.onDownPressed: folderContents.navDown()
 
+        WindowFrame {
+            win: root
+        }
+
         Item {
             anchors.fill: parent
             opacity: blobGroup.color.a

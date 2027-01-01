@@ -2,8 +2,11 @@
 """The parts of Caelestia's command line tool that the shell and this port need.
 
 usage: caelestia record start screen|region [--sound]
-       caelestia record toggle-pause | stop
+       caelestia record toggle-pause | toggle | stop
        caelestia screenshot [--annotate]
+       caelestia emoji list
+       caelestia clipboard copy ID TYPE  (from the history)
+       caelestia toggle NAME            (a special workspace)
        caelestia shell TARGET FUNCTION [ARGUMENT..]
 
 The original recorder needs gpu-screen-recorder. This one uses GNOME's own recorder, and describes the
@@ -264,7 +267,45 @@ def screenshot(annotate):
         sys.exit(1)
 
 
+def copy_again(number, mime):
+    here = pathlib.Path(__file__).resolve().parents[2] / ".gnome"
+    found = subprocess.run([here / "root/usr/bin/cliphist", "decode", number], capture_output=True, check=True)
+    subprocess.run([here / "bin/wl-copy", "--type", mime], input=found.stdout, check=True)
+
+
+def coloured(emoji):
+    """The names are those of plain symbols. This mark asks for the coloured picture of such a symbol."""
+    from unicodedata import east_asian_width
+    plain = lambda c: 0x2000 <= ord(c) < 0xE0000 and not 0x1F1E6 <= ord(c) <= 0x1F1FF and c not in "\u200d\u20e3\ufe0f" \
+        and east_asian_width(c) != "W"
+    return "".join(c + "\ufe0f" * (plain(c) and not "\U0001f3fb" <= emoji[i + 1:i + 2] <= "\U0001f3ff"
+                                   and emoji[i + 1:i + 2] != "\ufe0f") for i, c in enumerate(emoji))
+
+
+def emojis():
+    """Each with its name and what else it can be found by."""
+    from xml.etree import ElementTree
+    here = pathlib.Path(__file__).resolve().parents[2] / ".gnome/root/usr/share/unicode/cldr/common"
+    names, words = {}, {}
+    for part in ("annotations", "annotationsDerived"):
+        for e in ElementTree.parse(here / part / "en.xml").iter("annotation"):
+            (names if e.get("type") else words)[e.get("cp")] = e.text
+    for emoji, name in names.items():
+        # Symbols and punctuation have names as well.
+        if max(map(ord, emoji)) >= 0x1F000 or "\ufe0f" in emoji or 0x2600 <= ord(emoji[0]) < 0x27C0:
+            more = [w for w in words.get(emoji, "").split(" | ") if w and w not in name]
+            print(coloured(emoji), name, *(["·", ", ".join(more)] if more else []))
+
+
 match sys.argv[1:]:
+    case ["clipboard", "copy", number, mime]:
+        copy_again(number, mime)
+    case ["emoji", "list"]:
+        emojis()
+    case ["toggle", name]:
+        sys.exit(subprocess.run(["hyprctl", "dispatch", f"hl.dsp.workspace.toggle_special({json.dumps(name)})"]).returncode)
+    case ["record", "toggle"]:
+        stop() if live() else start([])
     case ["screenshot", *args] if args in ([], ["--annotate"]):
         screenshot(bool(args))
     case ["shell", *args] if args:

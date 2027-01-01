@@ -77,5 +77,41 @@
       <default><![CDATA[['<Super><Alt>n']]]></default>
       <summary>Open the Caelestia settings</summary>
     </key>
+    <key name="keep-clipboard-history" type="b">
+      <default>true</default>
+      <summary>Keep the last things that were copied for the launcher, except from password managers</summary>
+    </key>
+    <key name="follow-style" type="b">
+      <default>true</default>
+      <summary>Keep GNOME's light or dark style and Caelestia's the same</summary>
+    </key>
+    <key name="style-dialogs" type="b">
+      <default>true</default>
+      <summary>Use Caelestia's colours in GNOME's dialogs, switchers and overview</summary>
+    </key>
+    <key name="follow-accent-colour" type="b">
+      <default>true</default>
+      <summary>Set GNOME's accent colour, which apps use, to the one closest to Caelestia's</summary>
+    </key>
+    <key name="special-workspace" type="as">
+      <default><![CDATA[['<Super>z']]]></default>
+      <summary>Show or hide the windows that are set aside</summary>
+    </key>
+    <key name="set-aside" type="as">
+      <default><![CDATA[['<Super><Shift>z']]]></default>
+      <summary>Set the current window aside, or take it back</summary>
+    </key>
+    <key name="toggle-recording" type="as">
+      <default><![CDATA[['<Super><Shift>r']]]></default>
+      <summary>Start or stop recording the screen</summary>
+    </key>
+    <key name="clipboard-history" type="as">
+      <default><![CDATA[['<Super><Shift>v']]]></default>
+      <summary>Open the clipboard history</summary>
+    </key>
+    <key name="emoji-picker" type="as">
+      <default><![CDATA[['<Super><Shift>e']]]></default>
+      <summary>Find an emoji and copy it</summary>
+    </key>
   </schema>
 </schemalist>

@@ -143,7 +143,7 @@ PageBase {
 
             last: true
             text: Tr.tr("Dark theme")
-            checked: Colours.mode === ColoursImpl.Dark
+            source: Colours.mode === ColoursImpl.Dark
             onToggled: Colours.setMode(checked ? ColoursImpl.Dark : ColoursImpl.Light)
         }
     }

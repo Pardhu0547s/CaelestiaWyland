@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""End-to-end test of the dock, GNOME's dialogs in Caelestia's colours and the settings window."""
+from testlib import *
+
+conf = dir / "config/caelestia/dock.json"
+def shot(name):
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+def setting(**values):
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    conf.write_text(json.dumps({"enabled": True, "show": "free", "pinned": ["org.gnome.Nautilus"], **values})); time.sleep(1.2)
+def css(widget, prop):
+    return js(f"(()=>{{const c={widget}.get_theme_node().get_{prop}();return '#'+[c.red,c.green,c.blue].map(v=>v.toString(16).padStart(2,'0')).join('')}})()")
+scheme = lambda: json.loads((dir / "state/caelestia/scheme.json").read_text())
+minimized = lambda: js(WIN + ".minimized")
+edge = lambda: js("(()=>{const a=Main.layoutManager.getWorkAreaForMonitor(0),m=Main.layoutManager.monitors[0];return m.y+m.height-a.y-a.height})()")
+def bottom():
+    """Whether the dock is out. Otherwise the blue half of the window is seen there."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    shot("dock"); k = float(os.environ.get("SCALE", 1))
+    p = GdkPixbuf.Pixbuf.new_from_file(str(dir / "dock.png"))
+    data, found = memoryview(p.get_pixels()), 0
+    xs, ys = range(int((W / 2 - 40) * k), int((W / 2 + 40) * k), 4), range(int((H - 45) * k), int((H - 20) * k), 4)
+    for y in ys:
+        for x in xs:
+            r, g, b = data[y * p.get_rowstride() + x * p.get_n_channels():][:3]
+            found += b > 220 and r < 40 and g < 40
+    return found < len(xs) * len(ys) / 2
+
+session = start()
+app = None
+try:
+    setting()
+    check("shell maps its layers", lambda: js("global.display.list_all_windows().length>=6"), timeout=25)
+    js("Main.overview.hide();1"); move(W / 2, 200); key(0xffe1); time.sleep(3)
+    config = json.loads((dir / "config/caelestia/shell.json").read_text())
+    config["background"] = {"desktopClock": {"enabled": True}, "visualiser": {"enabled": True}}
+    (dir / "config/caelestia/shell.json").write_text(json.dumps(config)); time.sleep(4)
+    shot("empty"); plain = edge()
+    (dir / "win.mjs").write_text(WINDOW)
+    app = subprocess.Popen(["gjs", "-m", dir / "win.mjs"], env=env())
+    check("a window opens", lambda: js(FOCUS), "Test, window"); time.sleep(1.5)
+    js(WIN + ".move_frame(true,300,100);1"); time.sleep(1); shot("running")
+    icon = (round(W / 2 + 30), H - 42)  # one is pinned, and this is the window
+    click(*icon); check("a click on the app in use minimizes it", minimized)
+    time.sleep(0.5); click(*icon); check("another brings it back", minimized, False)
+    check("with the keyboard", lambda: js(FOCUS), "Test, window")
+    move(W / 2, 200); time.sleep(0.8)
+
+    js(WIN + ".maximize();1")
+    check("the dock makes room for a maximized window", bottom, False)
+    check("without taking space from it", edge, plain)
+    move(W / 2, H - 3); move(W / 2, H - 1)
+    check("and comes back at the edge", bottom); shot("hover")
+    move(W / 2, 200); check("and leaves again", bottom, False)
+    setting(show="always")
+    check("always on, it keeps its space", lambda: edge() > plain + 40)
+    check("and is seen", bottom)
+    setting(enabled=False)
+    check("turned off, it is gone", edge, plain)
+    move(W / 2, H - 3); move(W / 2, H - 1); time.sleep(1)
+    check("also at the edge", bottom, False)
+    setting(); js(WIN + ".make_fullscreen();1"); time.sleep(1); move(W / 2, H - 3); move(W / 2, H - 1); time.sleep(1)
+    check("and it stays away from a full screen", bottom, False)
+    move(W / 2, 200); js(f"{WIN}.unmake_fullscreen();{WIN}.unmaximize();1"); time.sleep(1)
+
+    d = "Main.endSessionDialog"
+    js(d + ".OpenAsync([0,0,60,[]],{return_value(){},return_dbus_error(){}});1"); time.sleep(1)
+    check("the logout dialog has Caelestia's colours", lambda: css(d + ".dialogLayout._dialog", "background_color"), "#" + scheme()["colours"]["surfaceContainer"])
+    shot("logout"); js(d + ".close();1"); time.sleep(0.6)
+    dash = "Main.overview._overview.controls.dash"
+    js("Main.overview.show();1"); time.sleep(1); shot("overview")
+    check("and so has the overview", lambda: css(dash + "._background", "background_color"), "#" + scheme()["colours"]["surfaceContainer"])
+    js("Main.overview.hide();1"); time.sleep(0.8)
+
+    ipc("nexus", "open")
+    place = lambda: js("JSON.stringify((()=>{const r=global.display.list_all_windows().find(w=>w.title?.startsWith('Nexus')).get_frame_rect();return [r.x,r.y,r.width,r.height]})())")
+    check("the settings open in a window", lambda: place()[2] > 600); time.sleep(2); shot("settings")
+    x, y, w, h = place()
+    move(x + w * .55, y + 32); time.sleep(0.3); js("_p.notify_button(imports.gi.GLib.get_monotonic_time(),1,1);1"); time.sleep(0.1)
+    for i in range(1, 8):
+        move(x + w * .55 + 40 * i / 7, y + 32 + 30 * i / 7); time.sleep(0.08)
+    js("_p.notify_button(imports.gi.GLib.get_monotonic_time(),1,0);1")
+    check("which moves by its title", place, [x + 40, y + 30, w, h])
+    x, y = x + 40, y + 30
+    title = lambda: js("global.display.list_all_windows().map(w=>w.title).find(t=>t?.startsWith('Nexus'))")
+    for name, page in (("night", "Display"), ("updates", "Updates"), ("turn gnome", "Extensions"), ("show the dock", "Panels"), ("weather loc", "Language & region")):
+        click(x + 150, y + 44); time.sleep(0.4)
+        [key(ord(c)) for c in name]; time.sleep(0.8); shot(f"search-{page[:3]}"); key(0xff0d)
+        check(f"searching for {name} opens {page}", title, f"Nexus — {page}"); time.sleep(3); shot(f"page-{page[:3]}")
+    ipc("nexus", "close")
+    js("Main.extensionManager.disableExtension('caelestia-gnome@caelestia-dots.github.io');1"); time.sleep(1.5)
+    check("without Caelestia, dialogs look like GNOME's", lambda: css(d + ".dialogLayout._dialog", "background_color") != "#" + scheme()["colours"]["surfaceContainer"])
+finally:
+    if app:
+        app.terminate()
+    finish(session)
+report(expected="can't access property \"get_boolean\", this._settings is null")

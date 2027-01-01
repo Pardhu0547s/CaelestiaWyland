@@ -21,7 +21,12 @@ if data:
         with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
             f.write(data)
         name = f"{os.getpid()} {mime or 'text/plain;charset=utf-8'}"
-        answer = subprocess.run(["hyprctl", "dispatch", f'gnome.clipboard("{name}")'], capture_output=True, text=True, timeout=2)
+        # What Caelestia starts has neither its PATH nor its other variables.
+        env = dict(os.environ)
+        if running := next(iter(pathlib.Path(env["XDG_RUNTIME_DIR"], "hypr").glob("caelestia-gnome-*")), None):
+            env["HYPRLAND_INSTANCE_SIGNATURE"] = running.name
+        hyprctl = pathlib.Path(__file__).resolve().parents[2] / ".gnome/bin/hyprctl"
+        answer = subprocess.run([hyprctl, "dispatch", f'gnome.clipboard("{name}")'], env=env, capture_output=True, text=True, timeout=2)
         for _ in range(100 if answer.stdout.strip() == "ok" else 0):  # the extension removes the file once it has copied it
             if not file.exists():
                 sys.exit(0)

@@ -29,10 +29,11 @@ Scope {
             }
         }
 
-        if (!hibernateTimer.running && p <= GlobalConfig.general.battery.criticalLevel) {
-            Toaster.toast(Tr.tr("Hibernating in 5 seconds"), Tr.tr("Hibernating to prevent data loss"), "battery_android_alert", Toast.Error);
-            hibernateTimer.start();
-        }
+        // The system turns the computer off at 2%. Few installs can hibernate before that, and
+        // suspending would only use up the rest.
+        const critical = GlobalConfig.general.battery.criticalLevel;
+        if (p <= critical && root.lastPercentage > critical)
+            Toaster.toast(Tr.tr("The computer is about to turn off"), Tr.tr("Save your work now, or plug in a charger"), "battery_android_alert", Toast.Error);
 
         root.lastPercentage = p;
     }
@@ -74,12 +75,5 @@ Scope {
         }
 
         target: UPower.displayDevice
-    }
-
-    Timer {
-        id: hibernateTimer
-
-        interval: 5000
-        onTriggered: SessionManager.hibernate()
     }
 }

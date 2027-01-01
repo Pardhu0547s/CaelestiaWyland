@@ -56,13 +56,14 @@ Singleton {
         return workspaceByAddress(mon?.lastIpcObject.specialWorkspace?.address ?? "");
     }
 
-    function hasFullscreenWindowOnWs(ws: HyprlandWorkspace): bool {
-        return ws?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false;
+    // GNOME workspaces span all monitors, so the window's own monitor has to match as well
+    function hasFullscreenWindowOnWs(ws: HyprlandWorkspace, mon: HyprlandMonitor): bool {
+        return ws?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1 && (!mon || t.lastIpcObject.monitor === mon.id)) ?? false;
     }
 
     function hasFullscreenWindow(mon: HyprlandMonitor): bool {
         const special = specialWorkspaceFor(mon);
-        return special ? hasFullscreenWindowOnWs(special) : hasFullscreenWindowOnWs(mon?.activeWorkspace);
+        return hasFullscreenWindowOnWs(special ?? mon?.activeWorkspace, mon);
     }
 
     // Defensive escaping since Hyprland doesn't perform sanitization

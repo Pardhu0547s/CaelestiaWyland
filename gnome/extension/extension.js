@@ -17,9 +17,13 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 import {PickPixel, showScreenshotUI} from 'resource:///org/gnome/shell/ui/screenshot.js';
 
+import {ClipboardHistory} from './clipboard.js';
 import {LockScreen} from './lock.js';
 import {Notifications} from './notifications.js';
 import {PanelItems} from './panel.js';
+import {SpecialWorkspaces} from './special.js';
+import {StyleSync} from './style.js';
+import {SystemStyle} from './system.js';
 import {Tray} from './tray.js';
 
 const TITLE_PREFIX = 'caelestia-gnome-layer:';
@@ -28,7 +32,8 @@ const KEYBINDINGS = [
     'launcher', 'showall', 'dashboard', 'sidebar', 'utilities', 'session', 'nexus',
 ];
 // GNOME has a shortcut named "screenshot" itself, and names are shared.
-const TOOLS = ['take-screenshot', 'annotate', 'pick-colour'];
+const TOOLS = ['take-screenshot', 'annotate', 'pick-colour', 'toggle-recording', 'clipboard-history', 'emoji-picker'];
+const SPECIAL = ['special-workspace', 'set-aside'];
 // GNOME's shortcut for its own screenshot tool, and where that works
 const PRINT = 'show-screenshot-ui';
 const PRINT_MODES = Shell.ActionMode.ALL & ~Shell.ActionMode.LOGIN_SCREEN;
@@ -47,6 +52,7 @@ const STOP_BUTTONS_MARGIN = 12;
 const STATE_INTERVAL_MS = 40;
 const PREVIEW_INTERVAL_MS = 100;
 const TOOL_DELAY_MS = 500;
+const DASH_ICON_PADDING = 6; // as in GNOME's style
 
 Gio._promisify(Shell.Screenshot, 'composite_to_stream');
 Gio._promisify(Shell.Screenshot.prototype, 'screenshot_stage_to_content');
@@ -214,6 +220,7 @@ export default class CaelestiaExtension extends Extension {
             },
         });
         this._panelItems = new PanelItems(this.path, () => this._queueState());
+        this._special = new SpecialWorkspaces(() => this._queueState());
         this._followBackgrounds();
         this._followWallpaper();
         this._connectState();
@@ -234,6 +241,8 @@ export default class CaelestiaExtension extends Extension {
         this._lock = null;
         this._panelItems.destroy();
         this._panelItems = null;
+        this._special.destroy();
+        this._special = null;
         this._wallpaperSettings.disconnectObject(this);
         this._interfaceSettings.disconnectObject(this);
         this._wallpaperSettings = this._interfaceSettings = null;
@@ -283,6 +292,10 @@ export default class CaelestiaExtension extends Extension {
             Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
                 Shell.ActionMode.NORMAL, () => this._tool(name));
         }
+        for (const name of SPECIAL) {
+            Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+                Shell.ActionMode.NORMAL, () => this._specialShortcut(name));
+        }
         if (this._settings.get_boolean('super-opens-launcher')) {
             this._overlayKeyId = global.display.connect('overlay-key', () => {
                 if (this._lock.shielded)
@@ -322,10 +335,24 @@ export default class CaelestiaExtension extends Extension {
                 Gio.BusNameOwnerFlags.REPLACE, null, null);
             this._notifications = new Notifications();
         }
+        const program = `${this.path}/../../.gnome/root/usr/bin/cliphist`; // see `build`
+        if (this._settings.get_boolean('keep-clipboard-history') && GLib.file_test(program, GLib.FileTest.EXISTS))
+            this._clipboard = new ClipboardHistory(program);
+        if (this._settings.get_boolean('follow-style'))
+            this._style = new StyleSync(mode => this._run('shell', 'colours', 'setMode', mode));
+        this._systemStyle = new SystemStyle(this.path, {
+            dialogs: this._settings.get_boolean('style-dialogs'),
+            accent: this._settings.get_boolean('follow-accent-colour'),
+        });
     }
 
     _onDisconnected() {
-        for (const name of [...KEYBINDINGS, ...TOOLS])
+        this._clipboard?.destroy();
+        this._style?.destroy();
+        this._systemStyle?.destroy();
+        this._clipboard = this._style = this._systemStyle = null;
+        this._setAnimations(true);
+        for (const name of [...KEYBINDINGS, ...TOOLS, ...SPECIAL])
             Main.wm.removeKeybinding(name);
         if (this._printReplaced)
             Main.wm.setCustomKeybindingHandler(PRINT, PRINT_MODES, showScreenshotUI);
@@ -338,6 +365,7 @@ export default class CaelestiaExtension extends Extension {
         this._injections.clear();
         if (this._appGridHidden) {
             this._appGridHidden = false;
+            this._restoreDash();
             Main.overview._overview.controls.dash._showAppsIcon.show();
             Main.wm.allowKeybinding('toggle-application-view',
                 Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
@@ -471,6 +499,7 @@ export default class CaelestiaExtension extends Extension {
             const workspace = global.workspace_manager.get_workspace_by_index(message.index);
             if (!window || !workspace)
                 break;
+            this._special.takeBack(window, workspace);
             window.change_workspace(workspace);
             if (message.follow)
                 workspace.activate_with_focus(window, global.get_current_time());
@@ -492,6 +521,33 @@ export default class CaelestiaExtension extends Extension {
                 window?.stick();
             break;
         }
+        case 'focus': {
+            const window = this._findWindow(message.id);
+            const name = window && this._special.nameOf(window);
+            if (name)
+                this._special.show(name);
+            if (window)
+                Main.activateWindow(window, global.display.get_current_time_roundtrip());
+            break;
+        }
+        case 'minimize':
+            this._findWindow(message.id)?.minimize();
+            break;
+        case 'setAside': {
+            const window = this._findWindow(message.id);
+            if (window)
+                this._special.setAside(window, message.name);
+            break;
+        }
+        case 'special':
+            if (message.toggle)
+                this._special.toggle(message.name);
+            else
+                this._special.show(message.name);
+            break;
+        case 'animations':
+            this._setAnimations(message.on);
+            break;
         case 'close':
             this._findWindow(message.id)?.delete(global.get_current_time());
             break;
@@ -687,8 +743,42 @@ export default class CaelestiaExtension extends Extension {
             });
         controls.dash.showAppsButton.checked = false;
         controls.dash._showAppsIcon.hide();
+        this._sizeDash(controls.dash);
         Main.wm.allowKeybinding('toggle-application-view', Shell.ActionMode.NONE);
         this._appGridHidden = true;
+    }
+
+    /**
+     * The background of GNOME's dash is as high as the button that is hidden now, which no
+     * longer follows the size of the icons. Without any icons it would be a narrow strip.
+     */
+    _sizeDash(dash) {
+        const sizer = dash._background.get_first_child();
+        const constraint = sizer?.get_constraints().find(c => c.coordinate === Clutter.BindCoordinate.HEIGHT);
+        if (!constraint)
+            return;
+        sizer.remove_constraint(constraint);
+        const size = () => {
+            const {scale_factor: scale} = St.ThemeContext.get_for_stage(global.stage);
+            sizer.height = (dash.iconSize + 2 * DASH_ICON_PADDING) * scale;
+        };
+        const show = () => (dash._background.visible = dash._box.get_n_children() > 0);
+        const id = dash.connect('icon-size-changed', size);
+        const ids = ['child-added', 'child-removed'].map(s => dash._box.connect(s, show));
+        size();
+        show();
+        this._dashRestorer = () => {
+            dash.disconnect(id);
+            ids.forEach(i => dash._box.disconnect(i));
+            dash._background.show();
+            sizer.set_height(-1);
+            sizer.add_constraint(constraint);
+        };
+    }
+
+    _restoreDash() {
+        this._dashRestorer?.();
+        this._dashRestorer = null;
     }
 
     // --- Wallpaper in the overview ---
@@ -1016,8 +1106,37 @@ export default class CaelestiaExtension extends Extension {
             this._pickColour().catch(e =>
                 console.warn(`caelestia-gnome: no colour picked: ${e.message}`));
         } else if (TOOLS.includes(name)) {
-            this._run('screenshot', ...name === 'annotate' ? ['--annotate'] : []);
+            const commands = {
+                'take-screenshot': ['screenshot'],
+                'annotate': ['screenshot', '--annotate'],
+                'toggle-recording': ['record', 'toggle'],
+                'clipboard-history': ['shell', 'launcher', 'search', '>clip '],
+                'emoji-picker': ['shell', 'launcher', 'search', '>emoji '],
+            };
+            this._sendState(); // for the monitor the pointer is on
+            this._run(...commands[name]);
         }
+    }
+
+    _specialShortcut(name) {
+        if (this._lock?.shielded)
+            return;
+        const window = global.display.focus_window;
+        if (name === 'special-workspace')
+            this._special.toggle();
+        else if (window && this._isReported(window))
+            this._special.toggleWindow(window);
+    }
+
+    /** Game mode turns GNOME's animations off. */
+    _setAnimations(on) {
+        if (on === !this._still)
+            return;
+        this._still = !on;
+        if (on)
+            St.Settings.get().uninhibit_animations();
+        else
+            St.Settings.get().inhibit_animations();
     }
 
     _run(...args) {
@@ -1161,6 +1280,7 @@ export default class CaelestiaExtension extends Extension {
             windows: this._windowState(),
             keyboard: this._keyboardState(),
             panel: this._panelHidden ? this._panelItems.list() : [],
+            special: this._special.shown,
         };
         const text = JSON.stringify(state);
         if (text === this._lastState)
@@ -1219,6 +1339,7 @@ export default class CaelestiaExtension extends Extension {
                     maximized: w.is_maximized(),
                     pinned: w.is_on_all_workspaces(),
                     hidden: w.minimized,
+                    special: this._special.nameOf(w),
                     focused: w === focus,
                     xwayland: w.get_client_type() === Meta.WindowClientType.X11,
                     order,

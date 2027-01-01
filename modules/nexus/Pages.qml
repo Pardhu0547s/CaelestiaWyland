@@ -52,6 +52,11 @@ Item {
             root.lastPageIdx = root.nState.currentPageIdx;
         }
 
+        function onPageReloaded(): void {
+            if (!switchAnim.running)
+                switchAnim.start();
+        }
+
         target: root.nState
     }
 

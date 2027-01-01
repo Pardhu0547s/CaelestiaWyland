@@ -1,5 +1,7 @@
 #pragma once
 
+#include <qelapsedtimer.h>
+#include <qhash.h>
 #include <qprocess.h>
 #include <qqmlintegration.h>
 #include <qstringlist.h>
@@ -78,6 +80,9 @@ private:
     // /sys/class/drm card busy files, enumerated once at construction (the card
     // set is static at runtime) and reused by resolution and the tick path.
     QStringList m_busyFiles;
+    // Intel: milliseconds asleep at the last tick, by file
+    QHash<QString, qreal> m_asleep;
+    QElapsedTimer m_asleepTimer;
 
     // Bumped per resolution so callbacks from a superseded probe are dropped
     int m_generation = 0;

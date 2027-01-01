@@ -8,10 +8,17 @@ import qs.components
 Switch {
     id: root
 
+    // For a state that other programs can change, too. A click ends the binding of `checked`.
+    property var source
     property int cLayer: 1
     property bool disabled
 
     enabled: !disabled
+
+    onSourceChanged: {
+        if (source !== undefined)
+            checked = source;
+    }
 
     implicitWidth: implicitIndicatorWidth
     implicitHeight: implicitIndicatorHeight

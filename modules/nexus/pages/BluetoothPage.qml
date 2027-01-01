@@ -31,7 +31,7 @@ PageBase {
             text: Tr.tr("Bluetooth")
             font: Tokens.font.body.medium
             horizontalPadding: Tokens.padding.largeIncreased
-            checked: root.btEnabled
+            source: root.btEnabled
             onToggled: {
                 if (root.adapter)
                     root.adapter.enabled = checked;
@@ -138,7 +138,7 @@ PageBase {
                                     return Tr.trCtx("Connected • %1", "bluetooth device state with battery").arg(Strings.percentOne(m.battery));
                                 return Tr.trCtx("Connected", "bluetooth device state");
                             }
-                            color: Colours.palette.outline
+                            color: Colours.palette.onSurfaceVariant
                             font: Tokens.font.label.small
                             elide: Text.ElideRight
                             animate: true
@@ -199,7 +199,7 @@ PageBase {
             text: Tr.trCtx("Discoverable", "bluetooth setting")
             subtext: Tr.tr("Allow nearby devices to find this one")
             disabled: !root.btEnabled
-            checked: root.adapter?.discoverable ?? false
+            source: root.adapter?.discoverable ?? false
             onToggled: {
                 if (root.adapter)
                     root.adapter.discoverable = checked;
@@ -216,7 +216,7 @@ PageBase {
             text: Tr.trCtx("Pairable", "bluetooth setting")
             subtext: Tr.tr("Allow nearby devices to pair with this one")
             disabled: !root.btEnabled
-            checked: root.adapter?.pairable ?? false
+            source: root.adapter?.pairable ?? false
             onToggled: {
                 if (root.adapter)
                     root.adapter.pairable = checked;

@@ -1,0 +1,53 @@
+/* GNOME's dialogs and switchers. A name between at signs stands for a colour of the scheme. */
+.modal-dialog { background-color: @surfaceContainer@; color: @onSurface@; border: 1px solid @outlineVariant@; border-radius: 28px; }
+.modal-dialog .message-dialog-title, .modal-dialog .dialog-list-item-title { color: @onSurface@; }
+.modal-dialog .message-dialog-description, .modal-dialog .dialog-list .dialog-list-box .dialog-list-item .dialog-list-item-description, .run-dialog .run-dialog-description { color: @onSurfaceVariant@; }
+.modal-dialog .modal-dialog-button-box .modal-dialog-button { background-color: @secondaryContainer@; color: @onSecondaryContainer@; border-radius: 99px; }
+.modal-dialog .modal-dialog-button-box .modal-dialog-button:hover { background-color: @surfaceContainerHighest@; color: @onSurface@; }
+.modal-dialog .modal-dialog-button-box .modal-dialog-button:focus, .modal-dialog .modal-dialog-button-box .modal-dialog-button:focus:hover { background-color: @primary@; color: @onPrimary@; box-shadow: none !important; }
+.modal-dialog .modal-dialog-button-box .modal-dialog-button:active, .modal-dialog .modal-dialog-button-box .modal-dialog-button:active:hover, .modal-dialog .modal-dialog-button-box .modal-dialog-button:active:focus { background-color: @primaryContainer@; color: @onPrimaryContainer@; }
+.modal-dialog .modal-dialog-button-box .modal-dialog-button:insensitive { background-color: @surfaceContainerHigh@; color: @outline@; }
+.modal-dialog StEntry { background-color: @surfaceContainerHighest@; color: @onSurface@; border-color: transparent; border-radius: 16px; selection-background-color: @primary@; selected-color: @onPrimary@; }
+.modal-dialog StEntry:focus { box-shadow: inset 0 0 0 2px @primary@ !important; }
+.modal-dialog StEntry StLabel.hint-text, .modal-dialog StEntry StIcon { color: @onSurfaceVariant@; }
+.modal-dialog .check-box { color: @onSurface@; }
+.modal-dialog .check-box:checked StIcon { background-color: @primary@; color: @onPrimary@; }
+.end-session-dialog .end-session-dialog-battery-warning, .end-session-dialog .dialog-list-title { background-color: @surfaceContainerHighest@; color: @tertiary@; border-radius: 12px; }
+.prompt-dialog .prompt-dialog-error-label { background-color: @errorContainer@; color: @onErrorContainer@; border-radius: 12px; }
+.prompt-dialog .prompt-dialog-info-label { background-color: @surfaceContainerHighest@; color: @onSurface@; border-radius: 12px; }
+.polkit-dialog-user-layout .polkit-dialog-user-root-label { color: @tertiary@; }
+
+.switcher-list, .workspace-switcher, .resize-popup, .osd-window, .screenshot-ui-panel { background-color: @surfaceContainer@; color: @onSurface@; border-color: @outlineVariant@; }
+.switcher-list .item-box { color: @onSurface@; border-radius: 20px; }
+.switcher-list .item-box:selected, .switcher-list .item-box:selected:hover { background-color: @secondaryContainer@; color: @onSecondaryContainer@; }
+.switcher-list .separator { background: @outlineVariant@; }
+.switcher-arrow { border-color: @onSurfaceVariant@; color: @onSurfaceVariant@; }
+.switcher-arrow:highlighted { border-color: @primary@; color: @primary@; }
+.ws-switcher-indicator { background-color: @outline@; }
+.ws-switcher-indicator:active { background-color: @primary@; }
+.osd-window .level { -barlevel-background-color: @surfaceContainerHighest@; -barlevel-active-background-color: @primary@; }
+
+/* The overview */
+#overviewGroup { background-color: @surface@; color: @onSurface@; }
+#dash .dash-background { background-color: @surfaceContainer@; border-radius: 28px; }
+#dash .dash-item-container .overview-tile .overview-icon { background-color: transparent; color: @onSurface@; border-radius: 18px; }
+#dash .dash-item-container .overview-tile:hover .overview-icon, #dash .dash-item-container .overview-tile:focus .overview-icon, #dash .dash-item-container .overview-tile:focus .overview-icon:hover { background-color: @surfaceContainerHighest@; box-shadow: none !important; }
+#dash .dash-item-container .overview-tile:active .overview-icon, #dash .dash-item-container .overview-tile:active .overview-icon:hover, #dash .dash-item-container .overview-tile:active .overview-icon:focus { background-color: @secondaryContainer@; }
+/* Between the icon and the edge instead of on the icon */
+#dash .dash-item-container .app-grid-running-dot { width: 14px; height: 4px; border-radius: 2px; background-color: @primary@; offset-y: -4px; }
+#dash .dash-separator { background-color: @outlineVariant@; }
+.dash-label, .window-caption { background-color: @onSurface@; color: @surface@; border-color: transparent; border-radius: 10px; }
+.search-entry { background-color: @surfaceContainerHigh@; color: @onSurface@; }
+.search-entry:hover { background-color: @surfaceContainerHighest@; color: @onSurface@; }
+.search-entry:focus { background-color: @surfaceContainerHigh@; color: @onSurface@; box-shadow: inset 0 0 0 2px @primary@ !important; }
+.search-entry StLabel.hint-text, .search-entry .search-entry-icon { color: @onSurfaceVariant@; }
+.workspace-thumbnails .workspace-thumbnail { background-color: @surfaceContainerHighest@; border-radius: 6px; }
+.workspace-thumbnail-indicator { border-color: @primary@; }
+.window-close { background-color: @surfaceContainerHighest@; color: @onSurface@; }
+.window-close:hover, .window-close:active { background-color: @primary@; color: @onPrimary@; }
+.search-section-content { background-color: @surfaceContainer@; color: @onSurface@; border-radius: 28px; }
+.search-statustext { color: @onSurfaceVariant@; }
+.search-provider-icon, .list-search-provider-details, .list-search-result, .list-search-result-title, .list-search-result StIcon, .overview-tile, .grid-search-result { color: @onSurface@; }
+.search-provider-icon:hover, .list-search-result:hover, .search-provider-icon:focus, .list-search-result:focus, .list-search-result:selected { background-color: @surfaceContainerHighest@; color: @onSurface@; }
+.list-search-result-description { color: @onSurfaceVariant@; }
+.overview-tile:hover, .overview-tile:focus, .overview-tile:active, .overview-tile:selected, .overview-tile:highlighted, .overview-tile:checked, .grid-search-result:hover, .grid-search-result:focus, .grid-search-result:active, .grid-search-result:selected, .grid-search-result:highlighted, .grid-search-result:checked { background-color: @surfaceContainerHighest@; color: @onSurface@; }

@@ -17,6 +17,7 @@ Item {
     required property Item wallpaper
 
     readonly property bool shouldBeActive: Config.background.visualiser.enabled && (!Config.background.visualiser.autoHide || (Hypr.monitorFor(screen)?.activeWorkspace?.toplevels?.values.every(t => t.lastIpcObject?.floating) ?? true))
+    property bool playing // for a moment longer than the waves move
     property real offset: shouldBeActive ? 0 : screen.height * 0.2
 
     opacity: shouldBeActive ? 1 : 0
@@ -75,6 +76,23 @@ Item {
                         Anim {}
                     }
                 }
+
+                Timer {
+                    interval: 4000
+                    running: bars.settled && root.playing
+                    onTriggered: root.playing = false
+                }
+
+                Connections {
+                    function onSettledChanged(): void {
+                        if (!bars.settled)
+                            root.playing = true;
+                    }
+
+                    target: bars
+                }
+
+                Component.onDestruction: root.playing = false
 
                 FrameAnimation {
                     running: root.opacity > 0 && !bars.settled
