@@ -137,6 +137,7 @@ nine when Caelestia's main colour changes (`syncAccent`).
 
 The clock on the desktop is dark on a bright part of the wallpaper and bright on a dark one.
 Its colours are those of the theme, made brighter or darker until they can be read on what is behind it.
+They always keep some of their colour, except on wallpapers that have none.
 
 ## Dock
 
