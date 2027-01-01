@@ -150,6 +150,9 @@ stored in `~/.config/caelestia/dock.json`.
 
 Caelestia shows all notifications, including those that GNOME and its apps hand to GNOME Shell directly.
 
+Moving the cursor to the top right corner shows those you have received. Nothing opens there while there are none.
+Settings > Panels > Sidebar turns this off; Super+B always opens the list.
+
 ## Recording, special workspace and game mode
 
 The recorder is in the utilities panel (Super+U), and `caelestia record` does the same. It records the screen or a

@@ -96,5 +96,8 @@
         "visualiser": {
             "enabled": true
         }
+    },
+    "sidebar": {
+        "showOnHover": true
     }
 }

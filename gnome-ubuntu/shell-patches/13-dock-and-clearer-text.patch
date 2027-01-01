@@ -364,10 +364,10 @@ index 72fe6c0..bd5bf06 100644
          }
 diff --git a/modules/dock/Content.qml b/modules/dock/Content.qml
 new file mode 100644
-index 0000000..d37cd17
+index 0000000..f02a22d
 --- /dev/null
 +++ b/modules/dock/Content.qml
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,153 @@
 +pragma ComponentBehavior: Bound
 +
 +import QtQuick
@@ -393,7 +393,7 @@ index 0000000..d37cd17
 +    readonly property real barWidth: row.implicitWidth + Tokens.padding.medium * 2
 +    readonly property real barHeight: iconSize + Tokens.padding.small * 4
 +    // Smaller icons once half the screen is full
-+    readonly property real iconSize: Math.max(20, Math.min(Dock.settings.iconSize, screen.width / 2 / (Dock.apps.length + 1) - Tokens.padding.small * 2))
++    readonly property real iconSize: Math.max(20, Math.min(Dock.settings.iconSize, screen.width / 2 / Math.max(1, Dock.apps.length) - Tokens.padding.small * 2))
 +
 +    function closeMenu(): void {
 +        menuApp = "";
@@ -517,29 +517,6 @@ index 0000000..d37cd17
 +                labelled: !root.menuOpen
 +                onMenuRequested: root.menuApp = root.menuApp === app ? "" : app
 +                onUsed: root.closeMenu()
-+            }
-+        }
-+
-+        Item {
-+            id: appsButton
-+
-+            width: root.iconSize + Tokens.padding.small * 2
-+            height: root.barHeight
-+
-+            StateLayer {
-+                anchors.fill: undefined
-+                anchors.centerIn: parent
-+                width: parent.width
-+                height: parent.width
-+                radius: Tokens.rounding.large
-+                onClicked: root.screenState.launcher = true
-+            }
-+
-+            MaterialIcon {
-+                anchors.centerIn: parent
-+                text: "apps"
-+                color: Colours.palette.onSurfaceVariant
-+                fontStyle: Tokens.font.icon.large
 +            }
 +        }
 +    }
@@ -704,7 +681,7 @@ index 0000000..4c82f28
 +}
 diff --git a/modules/dock/Wrapper.qml b/modules/dock/Wrapper.qml
 new file mode 100644
-index 0000000..d82a7ae
+index 0000000..a4eeb41
 --- /dev/null
 +++ b/modules/dock/Wrapper.qml
 @@ -0,0 +1,73 @@
@@ -736,7 +713,7 @@ index 0000000..d82a7ae
 +        });
 +    }
 +    readonly property bool shouldBeActive: {
-+        if (!Dock.enabled || fullscreen || screenState.launcher || screenState.session)
++        if (!Dock.enabled || Dock.apps.length === 0 || fullscreen || screenState.launcher || screenState.session)
 +            return false;
 +        return hovered || content.menuOpen || Dock.always || (Dock.settings.show === "free" && !covered);
 +    }
@@ -758,13 +735,13 @@ index 0000000..d82a7ae
 +    Binding {
 +        target: Dock
 +        property: "reserved"
-+        value: Dock.always ? content.barHeight : 0
++        value: Dock.always && Dock.apps.length ? content.barHeight : 0
 +    }
 +
 +    Binding {
 +        target: Dock
 +        property: "bar"
-+        value: Dock.enabled && Dock.settings.show !== "hover" ? Qt.size(content.barWidth, content.barHeight) : Qt.size(0, 0)
++        value: Dock.enabled && Dock.apps.length && Dock.settings.show !== "hover" ? Qt.size(content.barWidth, content.barHeight) : Qt.size(0, 0)
 +    }
 +
 +    Behavior on offsetScale {
@@ -782,9 +759,18 @@ index 0000000..d82a7ae
 +    }
 +}
 diff --git a/modules/drawers/ContentWindow.qml b/modules/drawers/ContentWindow.qml
-index 27a6ac3..4af573d 100644
+index 27a6ac3..6337d83 100644
 --- a/modules/drawers/ContentWindow.qml
 +++ b/modules/drawers/ContentWindow.qml
+@@ -110,7 +110,7 @@ StyledWindow {
+         active: {
+             const s = root.screenState;
+             const conf = root.contentItem.Config;
+-            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
++            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled && (!conf.sidebar.showOnHover || interactions.sidebarShortcutActive)))
+                 return true;
+             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
+                 return true;
 @@ -195,6 +195,9 @@ StyledWindow {
              launcher.transform: Matrix4x4 {
                  matrix: blobs.launcher.deformMatrix
@@ -816,10 +802,18 @@ index 80496dd..58ba8b9 100644
  
      component ExclusionZone: StyledWindow {
 diff --git a/modules/drawers/Interactions.qml b/modules/drawers/Interactions.qml
-index 0636ba8..0149097 100644
+index 0636ba8..2fc4597 100644
 --- a/modules/drawers/Interactions.qml
 +++ b/modules/drawers/Interactions.qml
-@@ -67,6 +67,8 @@ CustomMouseArea {
+@@ -4,6 +4,7 @@ import Quickshell
+ import Caelestia.Config
+ import qs.components
+ import qs.components.controls
++import qs.services
+ import qs.modules.bar as Bar
+ import qs.modules.bar.popouts as BarPopouts
+ 
+@@ -67,6 +68,8 @@ CustomMouseArea {
      onPressed: event => dragStart = Qt.point(event.x, event.y)
      onContainsMouseChanged: {
          if (!containsMouse) {
@@ -828,7 +822,7 @@ index 0636ba8..0149097 100644
              // Only hide if not activated by shortcut
              if (!osdShortcutActive) {
                  screenState.osd = false;
-@@ -101,6 +103,8 @@ CustomMouseArea {
+@@ -101,6 +104,8 @@ CustomMouseArea {
          const dragX = x - dragStart.x;
          const dragY = y - dragStart.y;
  
@@ -837,6 +831,41 @@ index 0636ba8..0149097 100644
          if (fullscreen) {
              root.panels.osd.hovered = inRightPanel(panels.osdWrapper, x, y);
              return;
+@@ -138,7 +143,7 @@ CustomMouseArea {
+             // Show sidebar on hover (top-right corner, bounded by notification panel height)
+             if (Config.sidebar.showOnHover && Config.sidebar.enabled) {
+                 const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
+-                const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
++                const showSidebarHover = Notifs.list.length > 0 && x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
+                 if (showSidebarHover && !screenState.sidebar)
+                     screenState.sidebar = true;
+             }
+@@ -184,7 +189,7 @@ CustomMouseArea {
+             // Show/hide sidebar on hover
+             if (Config.sidebar.showOnHover && Config.sidebar.enabled && !pressed) {
+                 const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
+-                const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
++                const showSidebarHover = Notifs.list.length > 0 && x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
+                 if (showSidebarHover && !screenState.sidebar) {
+                     screenState.sidebar = true;
+                 } else if (!sidebarShortcutActive) {
+@@ -252,6 +257,16 @@ CustomMouseArea {
+         }
+     }
+ 
++    // Nothing left to see
++    Connections {
++        function onListChanged() {
++            if (Notifs.list.length === 0 && root.Config.sidebar.showOnHover && !root.sidebarShortcutActive)
++                root.screenState.sidebar = false;
++        }
++
++        target: Notifs
++    }
++
+     // Monitor individual visibility changes
+     Connections {
+         function onLauncherChanged() {
 diff --git a/modules/drawers/PanelBlobs.qml b/modules/drawers/PanelBlobs.qml
 index b109f09..b18381b 100644
 --- a/modules/drawers/PanelBlobs.qml
@@ -1011,9 +1040,18 @@ index 45389ad..ed35d18 100644
          },
          Component {
 diff --git a/modules/nexus/SearchIndex.qml b/modules/nexus/SearchIndex.qml
-index 1e45fbc..ac204f1 100644
+index 1e45fbc..6002606 100644
 --- a/modules/nexus/SearchIndex.qml
 +++ b/modules/nexus/SearchIndex.qml
+@@ -76,7 +76,7 @@ QtObject {
+         { label: Tr.tr("Wallpapers"), description: Tr.tr("Launcher"), page: 7, stack: [3] },
+         { label: Tr.tr("Sidebar"), description: "", page: 7, stack: [4] },
+         { label: Tr.trCtx("Enabled", "toggle label"), description: Tr.tr("Sidebar"), page: 7, stack: [4] },
+-        { label: Tr.tr("Show on hover"), description: Tr.tr("Reveal when the cursor reaches the screen edge"), page: 7, stack: [4] },
++        { label: Tr.tr("Show on hover"), description: Tr.tr("Reveal in the top right corner while there are notifications"), page: 7, stack: [4] },
+         { label: Tr.tr("Drag threshold"), description: Tr.tr("Pixels dragged before the sidebar opens"), page: 7, stack: [4] },
+         { label: Tr.tr("Utilities"), description: "", page: 7, stack: [5] },
+         { label: Tr.trCtx("Enabled", "toggle label"), description: Tr.tr("Show the utilities panel"), page: 7, stack: [5] },
 @@ -125,6 +125,10 @@ QtObject {
          { label: Tr.tr("Show date"), description: Tr.tr("Clock"), page: 7, stack: [2, 11] },
          { label: Tr.tr("Show icon"), description: Tr.tr("Clock"), page: 7, stack: [2, 11] },
@@ -1555,6 +1593,19 @@ index 0000000..c92a28f
 +        }
 +    }
 +}
+diff --git a/modules/nexus/pages/panels/SidebarPanel.qml b/modules/nexus/pages/panels/SidebarPanel.qml
+index 2457ecf..adbf8e1 100644
+--- a/modules/nexus/pages/panels/SidebarPanel.qml
++++ b/modules/nexus/pages/panels/SidebarPanel.qml
+@@ -32,7 +32,7 @@ PageBase {
+ 
+         ToggleRow {
+             text: Tr.tr("Show on hover")
+-            subtext: Tr.tr("Reveal when the cursor reaches the screen edge")
++            subtext: Tr.tr("Reveal in the top right corner while there are notifications")
+             checked: Config.sidebar.showOnHover
+             onToggled: GlobalConfig.sidebar.showOnHover = checked
+         }
 diff --git a/modules/nexus/pages/wallandstyle/WallpaperSelect.qml b/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
 index 2f63cef..1859b9f 100644
 --- a/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
