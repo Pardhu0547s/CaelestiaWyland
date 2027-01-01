@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""The part of Caelestia's command line tool that the shell itself calls: its screen recorder.
+
+usage: caelestia record start screen|region [--sound]
+       caelestia record toggle-pause | stop
+
+The original needs gpu-screen-recorder. This one uses GNOME's own recorder, and describes the
+recording in the same file, which is what the shell watches."""
+import json, os, pathlib, shutil, signal, socket, subprocess, sys, time
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+runtime = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "caelestia"
+state_file = runtime / "record.json"
+now = lambda: time.time_ns() // 1_000_000
+
+
+def notify(title, body=""):
+    print(f"{title}. {body}".strip(), file=sys.stderr)
+    subprocess.run(["notify-send", "--app-name=Screen recorder", "--icon=media-record-symbolic", title, body], check=False)
+
+
+def start_ticks(pid):
+    try:
+        fields = pathlib.Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+        return None if fields[0] == "Z" else int(fields[19])
+    except OSError:
+        return None
+
+
+def live():
+    try:
+        state = json.loads(state_file.read_text())
+        return state if state["startTicks"] == start_ticks(state["pid"]) else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def save(state):
+    runtime.mkdir(parents=True, exist_ok=True)
+    part = state_file.with_suffix(".part")
+    part.write_text(json.dumps(state))
+    part.replace(state_file)
+
+
+def pick_region():
+    """Asks the running shell, whose overlay this is. None means cancelled."""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(str(runtime / "shell.sock"))
+        s.sendall(b'{"method":"pickRegion"}\n')
+        answer = json.loads(s.makefile().readline() or "{}")
+    time.sleep(0.6)  # the overlay fades out
+    if answer.get("error") == "cancelled":
+        return None
+    if "region" not in answer:
+        raise RuntimeError(f"the shell answered {answer}")
+    return answer["region"]
+
+
+def focused_monitor():
+    monitors = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"]))
+    m = next((m for m in monitors if m["focused"]), monitors[0])
+    return [m["x"], m["y"], round(m["width"] / m["scale"]), round(m["height"] / m["scale"])]
+
+
+def recordings():
+    config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
+    try:
+        chosen = json.loads((config / "caelestia/config.json").read_text())["paths"]["recordingsDir"]
+    except (OSError, ValueError, KeyError, TypeError):
+        chosen = None
+    videos = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or str(pathlib.Path.home() / "Videos")
+    return pathlib.Path(os.path.expandvars(chosen)).expanduser() if chosen else pathlib.Path(videos) / "Recordings"
+
+
+class Recorder:
+    def __init__(self, area, sound):
+        self.area, self.sound = area, sound
+        self.parts = []
+        self.loop = GLib.MainLoop()
+        self.proxy = Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
+            "org.gnome.Shell.Screencast", "/org/gnome/Shell/Screencast", "org.gnome.Shell.Screencast", None)
+        self.proxy.connect("g-signal", self.on_signal)
+        folder = recordings()
+        folder.mkdir(parents=True, exist_ok=True)
+        self.output = folder / time.strftime("recording_%Y%m%d_%H-%M-%S.mp4")
+
+    def options(self):
+        options = {"draw-cursor": GLib.Variant("b", True)}
+        if self.sound:
+            exists = lambda e: subprocess.run(["gst-inspect-1.0", "--exists", e]).returncode == 0
+            aac = next((e for e in ("fdkaacenc", "avenc_aac", "opusenc") if exists(e)), "opusenc")
+            # GNOME's recorder has no sound. This is its software pipeline with what is playing added.
+            options["pipeline"] = GLib.Variant("s",
+                "videoconvert chroma-mode=none dither=none matrix-mode=output-only n-threads=%T ! queue ! "
+                "openh264enc deblocking=off background-detection=false complexity=low adaptive-quantization=false "
+                "qp-max=26 qp-min=26 multi-thread=%T slice-mode=auto ! queue ! h264parse ! mux. "
+                f"pulsesrc device=@DEFAULT_MONITOR@ ! queue ! audioconvert ! audioresample ! {aac} ! queue ! mux. "
+                "mp4mux name=mux")
+        return options
+
+    def begin(self):
+        # GNOME adds the extension, and replaces % sequences in the name.
+        stem = str(self.output.parent / f".{self.output.stem}-{len(self.parts)}").replace("%", "%%")
+        ok, path = self.proxy.call_sync("ScreencastArea", GLib.Variant("(iiiisa{sv})", (*self.area, stem, self.options())),
+            Gio.DBusCallFlags.NONE, 30000, None).unpack()
+        if not ok:
+            raise RuntimeError("GNOME did not start recording")
+        self.parts.append(pathlib.Path(path))
+
+    def end(self):
+        self.proxy.call_sync("StopScreencast", None, Gio.DBusCallFlags.NONE, 30000, None)
+
+    def run(self, ready):
+        self.begin()
+        self.state = {"pid": os.getpid(), "startTicks": start_ticks(os.getpid()), "outputPath": str(self.output),
+                      "region": "", "startedAt": now(), "pausedSince": 0, "pausedTotal": 0}
+        save(self.state)
+        for sig, action in ((signal.SIGINT, self.stop), (signal.SIGTERM, self.stop), (signal.SIGUSR2, self.toggle_pause)):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, action)
+        ready()
+        self.loop.run()
+        self.finish()
+
+    def on_signal(self, _proxy, _sender, name, args):
+        if name == "Error" and self.parts:
+            # Also how GNOME's own button for stopping a screen share ends up here.
+            print("recording ended:", args.unpack()[1], file=sys.stderr)
+            self.loop.quit()
+
+    def stop(self):
+        if not self.state["pausedSince"]:
+            try:
+                self.end()
+            except GLib.Error as e:
+                print(e.message, file=sys.stderr)
+        self.loop.quit()
+        return GLib.SOURCE_REMOVE
+
+    def toggle_pause(self):
+        """GNOME cannot pause, so that every stretch becomes a file of its own."""
+        try:
+            if self.state["pausedSince"]:
+                self.begin()
+                self.state["pausedTotal"] += now() - self.state["pausedSince"]
+                self.state["pausedSince"] = 0
+            elif shutil.which("ffmpeg"):
+                self.end()
+                self.state["pausedSince"] = now()
+            else:
+                notify("Cannot pause this recording", "Pausing needs ffmpeg.")
+            save(self.state)
+        except (GLib.Error, RuntimeError) as e:
+            notify("Could not pause or continue the recording", str(e))
+            self.loop.quit()
+        return GLib.SOURCE_CONTINUE
+
+    def finish(self):
+        parts = [p for p in self.parts if p.exists() and p.stat().st_size]
+        if live() == self.state:
+            state_file.unlink()
+        if not parts:
+            return notify("The recording is empty")
+        # A pipeline of our own leaves GNOME without an extension for it.
+        suffix = ".mp4" if self.sound else parts[0].suffix
+        output = self.output.with_suffix(suffix)
+        if len(parts) == 1:
+            parts[0].rename(output)
+        else:
+            quote = lambda p: str(p).replace("'", "'\\''")
+            merged = subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0",
+                "-protocol_whitelist", "file,pipe", "-i", "pipe:0", "-c", "copy", "-n", str(output)],
+                input="".join(f"file 'file:{quote(p)}'\n" for p in parts), text=True)
+            if merged.returncode:
+                for i, part in enumerate(parts, 1):
+                    part.rename(output.with_stem(f"{output.stem}_part{i}"))
+                return notify("Recording saved in parts", str(output.parent))
+            for part in parts:
+                part.unlink()
+        notify("Recording saved", str(output))
+
+
+def start(args):
+    if live():
+        sys.exit("a recording is already running")
+    region = "region" in args
+    try:
+        area = pick_region() if region else focused_monitor()
+        if area is None:
+            return
+        # The command ends once recording has started; a process of its own keeps it going.
+        reader, writer = os.pipe()
+        if os.fork():
+            os.close(writer)
+            error = os.fdopen(reader).read()
+            if error:
+                raise RuntimeError(error)
+            return
+        os.close(reader)
+    except Exception as e:
+        notify("Could not start recording", str(e))
+        sys.exit(1)
+
+    os.setsid()
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+    waiting = os.fdopen(writer, "w")
+    try:
+        Recorder(area, "--sound" in args).run(waiting.close)
+    except Exception as e:
+        if waiting.closed:
+            notify("Recording failed", str(e))
+        else:
+            waiting.write(str(e))
+            waiting.close()
+        os._exit(1)
+
+
+def send(sig):
+    state = live()
+    if not state:
+        sys.exit("no recording is running")
+    os.kill(state["pid"], sig)
+    return state
+
+
+def stop():
+    state = send(signal.SIGINT)
+    for _ in range(600):
+        if start_ticks(state["pid"]) != state["startTicks"]:
+            return
+        time.sleep(0.05)
+    sys.exit("the recorder did not stop")
+
+
+match sys.argv[1:]:
+    case ["record", "start", *args]:
+        start(args)
+    case ["record", "stop"]:
+        stop()
+    case ["record", "toggle-pause"]:
+        send(signal.SIGUSR2)
+    case _:
+        sys.exit(__doc__)

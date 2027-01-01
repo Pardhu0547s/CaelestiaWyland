@@ -1,6 +1,8 @@
 # Caelestia on GNOME (Wayland)
 
-Runs the unmodified Caelestia QML on GNOME Shell. Mutter has neither layer-shell nor
+Runs Caelestia on GNOME Shell. Its QML is the original but for a few additions: other
+extensions' buttons in the bar, scrolling through wallpapers, a clearer lock screen, and
+following GNOME's brightness keys. Mutter has neither layer-shell nor
 Hyprland's IPC, so the first two of these pieces supply them:
 
 - `bridge/` (Rust) starts Quickshell and proxies its Wayland connection. It implements
@@ -9,6 +11,8 @@ Hyprland's IPC, so the first two of these pieces supply them:
 - `extension/` (GNOME Shell) does what only the compositor can: placing the surfaces,
   reserving space, focus, shortcuts, and reporting windows and workspaces.
 - `wallpaper/` (C++) sets a wallpaper through Caelestia's library, which computes the colours.
+- `scripts/caelestia` (Python) is the part of Caelestia's command line tool that the shell
+  calls: screen recording.
 - `login/` (GNOME Shell) is the login screen.
 
 Apps launched from the shell connect to GNOME directly, not through the bridge.
@@ -28,7 +32,9 @@ Stopping `caelestia-gnome` brings the normal GNOME panel, OSD and notifications 
 | Super+K | Launcher, dashboard and OSD |
 | Super+Alt+D / S / U / X / N | Dashboard / sidebar / utilities / session / settings |
 
-While the screen is recorded or shared, GNOME's stop button sits at the bottom left.
+The screen recorder in the utilities uses GNOME's own recorder, and saves to `Videos/Recordings`.
+Recording sound takes more processor time, and pausing needs `ffmpeg`.
+While GNOME itself records (Print) or something shares the screen, its stop button sits at the bottom left.
 Ctrl+Shift+Alt+R also stops a recording.
 
 The overview stays on GNOME's own shortcut for it and on three-finger swipes, without the app
@@ -64,6 +70,11 @@ Caelestia's bar, with their icon or else their text. Clicking one opens the exte
 in Caelestia's colours, except for parts that the extension colours itself.
 A button that has no menu of GNOME's kind is shown, but does nothing.
 
+## Notifications
+
+Caelestia shows all of them, also those that GNOME and its apps send to GNOME Shell only. The
+setting `replace-notifications` turns this off.
+
 ## Lock screen
 
 The picture is `~/.face`. If you have none, it becomes a link to the one from GNOME's settings.
@@ -91,13 +102,17 @@ It replaces other extensions on the login screen.
 
 ## Not available on GNOME
 
-- Caelestia's screenshot and region tools (use Print).
-- Special workspaces, idle actions, and compositor styling such as blur and game mode.
+- Caelestia's screenshot tool, annotation and colour picking (use Print).
+- Caelestia's idle actions. GNOME's settings decide when to blank, lock and suspend; "Keep awake"
+  works with them.
+- Special workspaces, and compositor styling such as blur and game mode.
 
 ## Tests
 
     cargo test --manifest-path gnome/bridge/Cargo.toml
     gnome/scripts/test-run     # headless GNOME; does not touch your session
     gnome/scripts/test-wallpaper
+    gnome/scripts/test-record  # screen recording and notifications
+    gnome/scripts/test-hotplug # plugging in a monitor
     gnome/scripts/test-lock    # the lock screen, with a fake password
     gnome/scripts/test-login   # colours and the login screen, with a fake GDM
