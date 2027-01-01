@@ -136,6 +136,8 @@ use Caelestia's colours as well (`styleDialogs`). The accent colour of GNOME's a
 nine when Caelestia's main colour changes (`syncAccent`).
 
 The clock on the desktop is dark on a bright part of the wallpaper and bright on a dark one.
+Its colours are those of the theme, made brighter or darker until they can be read on what is behind it.
+A soft shade helps where the wallpaper has both bright and dark parts.
 
 ## Dock
 
@@ -194,6 +196,7 @@ password (they need the `dbus-daemon` package). Run one at a time, as they share
 ./gnome-ubuntu/tests/test-capture
 ./gnome-ubuntu/tests/test-panel
 ./gnome-ubuntu/tests/test-weather
+./gnome-ubuntu/tests/test-clock
 ./gnome-ubuntu/tests/test-restart
 ./gnome-ubuntu/tests/test-extras
 ./gnome-ubuntu/tests/test-settings
