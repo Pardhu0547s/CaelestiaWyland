@@ -25,6 +25,7 @@ if [[ ${2-} != inner ]]; then
         rm "$home/.local/bin"; mkdir "$home/.local/bin"
         ln -s "$real/.local/bin/"* "$home/.local/bin/"
         ln -sf "$STAGE/bin/"* "$home/.local/bin/"
+        [[ ! -d $STAGE/lib/qt6 ]] || ln -sfn "$STAGE/lib/qt6" "$home/.local/lib/qt6"
     fi
     # Recording needs the running sound and video server
     mkdir -m 700 -p "$dir/run/pulse"

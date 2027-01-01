@@ -1,0 +1,334 @@
+diff --git a/assets/ubuntu.svg b/assets/ubuntu.svg
+new file mode 100644
+index 0000000..12885a4
+--- /dev/null
++++ b/assets/ubuntu.svg
+@@ -0,0 +1,8 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="3.5 4.2 24.4 24.4" fill="#fff">
++    <circle cx="7.18" cy="15.82" r="3.35"/>
++    <circle cx="21.1" cy="8.48" r="3.35"/>
++    <path d="M14.73,24.42a8.08,8.08,0,0,1-5.55-4.25,4.83,4.83,0,0,1-2.85.35,10.87,10.87,0,0,0,7.85,6.58,11,11,0,0,0,2.37.25,4.71,4.71,0,0,1-1-2.8A2.89,2.89,0,0,1,14.73,24.42Z"/>
++    <circle cx="20.35" cy="24.45" r="3.35"/>
++    <path d="M25,23.23a11,11,0,0,0,.55-12.83,4.85,4.85,0,0,1-1.88,2.2,8.22,8.22,0,0,1,.78,5.55,8.08,8.08,0,0,1-1.05,2.6A4.58,4.58,0,0,1,25,23.23Z"/>
++    <path d="M6.9,11h.25a4.65,4.65,0,0,1,1,.1,4.84,4.84,0,0,1,1.52.63,8.12,8.12,0,0,1,6.58-3.52,6.42,6.42,0,0,1,.1-.75,4.63,4.63,0,0,1,.92-1.95A11,11,0,0,0,6.9,11Z"/>
++</svg>
+diff --git a/modules/bar/components/OsIcon.qml b/modules/bar/components/OsIcon.qml
+index 6ab5468..7125b53 100644
+--- a/modules/bar/components/OsIcon.qml
++++ b/modules/bar/components/OsIcon.qml
+@@ -41,7 +41,7 @@ Item {
+ 
+         ColouredIcon {
+             source: SysInfo.osLogo
+-            implicitSize: Math.round(Tokens.font.body.large.pointSize * 1.2)
++            implicitSize: Math.round(Tokens.font.body.large.pointSize * 1.5)
+             colour: Colours.palette.tertiary
+         }
+     }
+diff --git a/modules/drawers/Interactions.qml b/modules/drawers/Interactions.qml
+index 0149097..2fc4597 100644
+--- a/modules/drawers/Interactions.qml
++++ b/modules/drawers/Interactions.qml
+@@ -4,6 +4,7 @@ import Quickshell
+ import Caelestia.Config
+ import qs.components
+ import qs.components.controls
++import qs.services
+ import qs.modules.bar as Bar
+ import qs.modules.bar.popouts as BarPopouts
+ 
+@@ -142,7 +143,7 @@ CustomMouseArea {
+             // Show sidebar on hover (top-right corner, bounded by notification panel height)
+             if (Config.sidebar.showOnHover && Config.sidebar.enabled) {
+                 const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
+-                const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
++                const showSidebarHover = Notifs.list.length > 0 && x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
+                 if (showSidebarHover && !screenState.sidebar)
+                     screenState.sidebar = true;
+             }
+@@ -188,7 +189,7 @@ CustomMouseArea {
+             // Show/hide sidebar on hover
+             if (Config.sidebar.showOnHover && Config.sidebar.enabled && !pressed) {
+                 const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
+-                const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
++                const showSidebarHover = Notifs.list.length > 0 && x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
+                 if (showSidebarHover && !screenState.sidebar) {
+                     screenState.sidebar = true;
+                 } else if (!sidebarShortcutActive) {
+@@ -256,6 +257,16 @@ CustomMouseArea {
+         }
+     }
+ 
++    // Nothing left to see
++    Connections {
++        function onListChanged() {
++            if (Notifs.list.length === 0 && root.Config.sidebar.showOnHover && !root.sidebarShortcutActive)
++                root.screenState.sidebar = false;
++        }
++
++        target: Notifs
++    }
++
+     // Monitor individual visibility changes
+     Connections {
+         function onLauncherChanged() {
+diff --git a/modules/launcher/services/Actions.qml b/modules/launcher/services/Actions.qml
+index d52facf..7ab0cb7 100644
+--- a/modules/launcher/services/Actions.qml
++++ b/modules/launcher/services/Actions.qml
+@@ -17,43 +17,30 @@ Searcher {
+         return search.slice(GlobalConfig.launcher.actionPrefix.length);
+     }
+ 
+-    // What this port adds. GNOME has to start those with "gnome", see `gnome.tool` in the bridge
+     readonly property list<var> gnomeActions: [
+-        {
+-            name: "Screenshot",
+-            icon: "screenshot_region",
+-            description: "Capture an area or a window",
+-            command: ["gnome", "take-screenshot"]
+-        },
+-        {
+-            name: "Annotate",
+-            icon: "draw",
+-            description: "Capture an area or a window and draw on it",
+-            command: ["gnome", "annotate"]
+-        },
+-        {
+-            name: "Pick colour",
+-            icon: "colorize",
+-            description: "Copy the colour of a pixel",
+-            command: ["gnome", "pick-colour"]
+-        },
+         {
+             name: "Clipboard",
+             icon: "content_paste",
+             description: "Copy something from the clipboard history",
+             command: ["autocomplete", "clip"]
+         },
+-        {
+-            name: "Clear clipboard",
+-            icon: "delete_sweep",
+-            description: "Delete the whole clipboard history",
+-            command: ["cliphist", "wipe"]
+-        },
+         {
+             name: "Emoji",
+             icon: "mood",
+             description: "Find an emoji and copy it",
+             command: ["autocomplete", "emoji"]
++        },
++        {
++            name: "Screenshot",
++            icon: "screenshot_region",
++            description: "Capture an area or a window and draw on it",
++            command: ["sh", "-c", "sleep 0.4; exec caelestia screenshot region --edit"]
++        },
++        {
++            name: "Clear clipboard",
++            icon: "delete_sweep",
++            description: "Delete the whole clipboard history",
++            command: ["cliphist", "wipe"]
+         }
+     ]
+ 
+@@ -89,9 +76,6 @@ Searcher {
+             } else if (command[0] === "setMode" && command.length > 1) {
+                 list.screenState.launcher = false;
+                 Colours.setMode(command[1] === "light" ? ColoursImpl.Light : ColoursImpl.Dark);
+-            } else if (command[0] === "gnome" && command.length > 1) {
+-                list.screenState.launcher = false;
+-                Hypr.dispatch(`gnome.tool("${command[1]}")`);
+             } else if (command[0] === "ipc" && command.length > 2) {
+                 list.screenState.launcher = false;
+                 InternalIpc.call(command[1], command[2], command.slice(3));
+diff --git a/modules/launcher/services/Clipboard.qml b/modules/launcher/services/Clipboard.qml
+index 976381b..57af440 100644
+--- a/modules/launcher/services/Clipboard.qml
++++ b/modules/launcher/services/Clipboard.qml
+@@ -38,8 +38,7 @@ Singleton {
+                     icon: image ? "image" : "notes",
+                     onClicked: list => {
+                         list.screenState.launcher = false;
+-                        const type = image ? `image/${image[2].toLowerCase()}` : "text/plain;charset=utf-8";
+-                        Quickshell.execDetached(["caelestia", "clipboard", "copy", id, type]);
++                        Quickshell.execDetached(["sh", "-c", 'cliphist decode "$1" | wl-copy', "sh", id]);
+                     }
+                 };
+             })
+diff --git a/modules/nexus/pages/ExtensionsPage.qml b/modules/nexus/pages/ExtensionsPage.qml
+index c0c1ee3..6850160 100644
+--- a/modules/nexus/pages/ExtensionsPage.qml
++++ b/modules/nexus/pages/ExtensionsPage.qml
+@@ -11,7 +11,7 @@ PageBase {
+     id: root
+ 
+     // Turning this one off would close the shell, and this page with it
+-    readonly property string ownId: "caelestia-gnome@caelestia-dots.github.io"
++    readonly property string ownId: "caelestia-gnome@local"
+     property list<var> extensions
+ 
+     function parse(text: string): var {
+diff --git a/modules/nexus/pages/UpdatesPage.qml b/modules/nexus/pages/UpdatesPage.qml
+index a21c34c..bf341d6 100644
+--- a/modules/nexus/pages/UpdatesPage.qml
++++ b/modules/nexus/pages/UpdatesPage.qml
+@@ -8,22 +8,15 @@ import Caelestia.Config
+ import Caelestia.I18n
+ import qs.modules.nexus.common
+ 
+-// Lists what dnf and Flatpak have ready. GNOME's Software does the installing.
++// Lists what apt and snap have ready. Ubuntu's own updater does the installing.
+ PageBase {
+     id: root
+ 
+-    property list<var> dnfUpdates
+-    property list<var> flatpakUpdates
+-    readonly property list<var> updates: [...dnfUpdates, ...flatpakUpdates]
+-    readonly property bool checking: dnfLister.running || flatpakLister.running
+-
+-    function parse(text: string): var {
+-        return text.split("\n").filter(l => l).map(l => l.split("|")).map(l => ({
+-                    name: l[0],
+-                    from: l[1],
+-                    to: l[2]
+-                }));
+-    }
++    property list<var> aptUpdates
++    property list<var> snapUpdates
++    readonly property list<var> updates: [...aptUpdates, ...snapUpdates]
++    property string checkedAt
++    readonly property bool checking: aptLister.running || snapLister.running
+ 
+     title: Tr.tr("Updates")
+ 
+@@ -34,31 +27,42 @@ PageBase {
+         spacing: Tokens.spacing.extraSmall / 2
+ 
+         Process {
+-            id: dnfLister
++            id: aptLister
+ 
+             running: true
+             environment: ({
+                     LC_ALL: "C.UTF-8"
+                 })
+             command: ["sh", "-c", `
+-                dnf -q repoquery --upgrades --latest-limit=1 --queryformat '%{name}|%{evr}\\n' 2>/dev/null | sort -u | while IFS='|' read -r name new; do
+-                    echo "$name|$(rpm -q --queryformat '%{evr}\\n' "$name" | tail -1)|$new"
+-                done`]
++                stat -c '%Y' /var/lib/apt/periodic/update-success-stamp 2>/dev/null || echo
++                apt list --upgradable 2>/dev/null | sed -nE 's#^([^/]+)/[^ ]+ ([^ ]+) .*from: ([^]]+)].*#\\1|\\3|\\2#p'`]
+             stdout: StdioCollector {
+-                onStreamFinished: root.dnfUpdates = root.parse(text)
++                onStreamFinished: {
++                    const [time, ...lines] = text.replace(/\n+$/, "").split("\n");
++                    root.checkedAt = time ? new Date(Number(time) * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat) : "";
++                    root.aptUpdates = lines.map(l => l.split("|")).map(l => ({
++                                name: l[0],
++                                from: l[1],
++                                to: l[2]
++                            }));
++                }
+             }
+         }
+ 
++        // Asks the store, so this one takes longer
+         Process {
+-            id: flatpakLister
++            id: snapLister
+ 
+             running: true
+             environment: ({
+                     LC_ALL: "C.UTF-8"
+                 })
+-            command: ["sh", "-c", "timeout 30 flatpak remote-ls --updates --app --columns=name,version 2>/dev/null | awk -F'\\t' '{ print $1 \"||\" $2 }'"]
++            command: ["sh", "-c", "timeout 20 snap refresh --list 2>/dev/null | awk 'NR > 1 && NF >= 4 { print $1 \"|\" $2 }'"]
+             stdout: StdioCollector {
+-                onStreamFinished: root.flatpakUpdates = root.parse(text)
++                onStreamFinished: root.snapUpdates = text.split("\n").filter(l => l).map(l => l.split("|")).map(l => ({
++                            name: l[0],
++                            to: l[1]
++                        }))
+             }
+         }
+ 
+@@ -66,6 +70,7 @@ PageBase {
+             first: true
+             icon: root.updates.length > 0 ? "update" : "check_circle"
+             label: root.updates.length > 0 ? Tr.tr("Updates available: %1").arg(root.updates.length) : root.checking ? Tr.tr("Checking for updates…") : Tr.tr("Everything is up to date")
++            subtext: root.checkedAt ? Tr.tr("Ubuntu last looked for updates: %1").arg(root.checkedAt) : ""
+         }
+ 
+         RowButton {
+@@ -74,8 +79,8 @@ PageBase {
+             subtext: Tr.tr("Refresh this list")
+             disabled: root.checking
+             onClicked: {
+-                dnfLister.running = true;
+-                flatpakLister.running = true;
++                aptLister.running = true;
++                snapLister.running = true;
+             }
+         }
+ 
+@@ -83,8 +88,8 @@ PageBase {
+             last: true
+             icon: "system_update_alt"
+             text: Tr.tr("Install updates")
+-            subtext: Tr.tr("Opens GNOME's Software")
+-            onClicked: Quickshell.execDetached(["gnome-software", "--mode=updates"])
++            subtext: Tr.tr("Opens Ubuntu's Software Updater")
++            onClicked: Quickshell.execDetached(["update-manager"])
+         }
+ 
+         SectionHeader {
+@@ -105,7 +110,7 @@ PageBase {
+                 last: index === list.count - 1
+                 icon: modelData.from ? "package_2" : "deployed_code"
+                 label: modelData.name
+-                subtext: modelData.from ? Tr.tr("Installed: %1").arg(modelData.from) : Tr.tr("Flatpak app")
++                subtext: modelData.from ? Tr.tr("Installed: %1").arg(modelData.from) : Tr.tr("Snap package")
+                 value: modelData.to
+             }
+         }
+diff --git a/modules/nexus/pages/panels/SidebarPanel.qml b/modules/nexus/pages/panels/SidebarPanel.qml
+index 2457ecf..adbf8e1 100644
+--- a/modules/nexus/pages/panels/SidebarPanel.qml
++++ b/modules/nexus/pages/panels/SidebarPanel.qml
+@@ -32,7 +32,7 @@ PageBase {
+ 
+         ToggleRow {
+             text: Tr.tr("Show on hover")
+-            subtext: Tr.tr("Reveal when the cursor reaches the screen edge")
++            subtext: Tr.tr("Reveal in the top right corner while there are notifications")
+             checked: Config.sidebar.showOnHover
+             onToggled: GlobalConfig.sidebar.showOnHover = checked
+         }
+diff --git a/services/Dock.qml b/services/Dock.qml
+index bfd4216..85bc453 100644
+--- a/services/Dock.qml
++++ b/services/Dock.qml
+@@ -101,7 +101,7 @@ Singleton {
+             // "free" while no window is in the way, "always", or "hover" at the edge of the screen
+             property string show: "free"
+             property int iconSize: 44
+-            property list<string> pinned: ["org.gnome.Nautilus", "org.mozilla.firefox", "firefox", "brave-browser", "google-chrome", "org.gnome.Ptyxis", "org.gnome.TextEditor", "org.gnome.Settings"]
++            property list<string> pinned: ["org.gnome.Nautilus", "firefox_firefox", "firefox", "brave-browser", "google-chrome", "org.gnome.Ptyxis", "org.gnome.TextEditor", "org.gnome.Settings"]
+         }
+     }
+ }
+diff --git a/utils/SysInfo.qml b/utils/SysInfo.qml
+index 23e4189..b1c92c0 100644
+--- a/utils/SysInfo.qml
++++ b/utils/SysInfo.qml
+@@ -68,7 +68,8 @@ Singleton {
+                 root.osLogo = Quickshell.iconPath(GlobalConfig.general.logo, true) || "file://" + Paths.absolutePath(GlobalConfig.general.logo);
+                 root.isDefaultLogo = false;
+             } else if (logo) {
+-                root.osLogo = logo;
++                // Ubuntu's own file has a square behind the logo, which would be coloured as well
++                root.osLogo = fd("LOGO") === "ubuntu-logo" ? Qt.resolvedUrl(`${Quickshell.shellDir}/assets/ubuntu.svg`) : logo;
+                 root.isDefaultLogo = false;
+             }
+         }

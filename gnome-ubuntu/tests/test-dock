@@ -121,6 +121,7 @@ try:
     check("the list of notifications is closed", sidebar, "0")
     move(W - 2, 60); move(W - 1, 62)
     check("the corner opens it", sidebar, "1"); time.sleep(1); shot("corner")
+    check("with only the notifications", lambda: ipc("drawers", "isOpen", "utilities"), "0")
     check("and the keyboard stays with the window", lambda: js(FOCUS), "Test, window")
     move(W - 150, 300); time.sleep(.5)
     check("it stays while the cursor is on it", sidebar, "1")
