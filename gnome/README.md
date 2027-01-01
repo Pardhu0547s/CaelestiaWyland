@@ -31,7 +31,7 @@ Stopping `caelestia-gnome` brings the normal GNOME panel, OSD and notifications 
 | Super (tap) | Launcher |
 | Super+K | Launcher, dashboard and OSD |
 | Super+Alt+D / S / U / X / N | Dashboard / sidebar / utilities / session / settings |
-| Super+Shift+S | Screenshot of an area or a window, saved and copied |
+| Print, Super+Shift+S | Screenshot of an area or a window, saved and copied |
 | Super+Shift+A | The same, and draw on it first |
 | Super+Shift+C | Copy the colour of a pixel |
 
@@ -78,9 +78,17 @@ A button that has no menu of GNOME's kind is shown, but does nothing.
 Caelestia shows all of them, also those that GNOME and its apps send to GNOME Shell only. The
 setting `replace-notifications` turns this off.
 
+## Notifications
+
+They pop up at the top right and stay in the sidebar, which Super+Alt+S opens. To open it with the
+pointer in that corner, turn on hovering for the sidebar in the settings, or set
+`"sidebar": { "showOnHover": true }` in `~/.config/caelestia/shell.json`.
+
 ## Screenshots
 
 Caelestia's screenshot tool saves to `Pictures/Screenshots`; the launcher has it too (`>`).
+Shift+Print and Alt+Print stay GNOME's, for the whole screen and the window. The extension's
+`print-takes-screenshot` setting gives Print back to GNOME as well.
 The idea and the colour picker come from the [Ubuntu version](../gnome-ubuntu). Only Caelestia
 itself can read the screen through the bridge. Other programs can ask it to open the tool, but
 nothing is saved or copied until you select an area.
@@ -122,6 +130,7 @@ It replaces other extensions on the login screen.
     gnome/scripts/test-run     # headless GNOME; does not touch your session
     gnome/scripts/test-wallpaper
     gnome/scripts/test-record  # screen recording and notifications
+    gnome/scripts/test-tray    # tray icons
     gnome/scripts/test-screenshot  # screenshots, drawing on them, colour picker
     gnome/scripts/test-hotplug # plugging in a monitor
     gnome/scripts/test-lock    # the lock screen, with a fake password

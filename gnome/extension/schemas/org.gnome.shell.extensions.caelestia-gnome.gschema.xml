@@ -61,6 +61,10 @@
       <default><![CDATA[['<Super><Shift>s']]]></default>
       <summary>Take a screenshot of an area or a window with Caelestia's tool</summary>
     </key>
+    <key name="print-takes-screenshot" type="b">
+      <default>true</default>
+      <summary>Have GNOME's screenshot key, Print, open Caelestia's tool</summary>
+    </key>
     <key name="annotate" type="as">
       <default><![CDATA[['<Super><Shift>a']]]></default>
       <summary>The same, and draw on it before it is saved or copied</summary>

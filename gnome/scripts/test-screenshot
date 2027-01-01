@@ -60,6 +60,15 @@ try:
     check("Escape closes it", overlay, 0)
     check("without a picture", lambda: len(shots()), 1)
 
+    PRINT = 0xff61
+    time.sleep(0.5); key(PRINT)
+    check("Print opens it as well", overlay, monitors); time.sleep(1); key(ESC)
+    check("and Escape closes it", overlay, 0)
+    check("GNOME's own tool stays closed", lambda: js("Main.screenshotUI.visible"), False)
+    time.sleep(0.5); js("Main.overview.show();1"); time.sleep(1); key(PRINT)
+    check("in the overview, Print opens GNOME's", lambda: js("Main.screenshotUI.visible"))
+    key(ESC); time.sleep(0.5); js("Main.overview.hide();1"); time.sleep(0.5)
+
     time.sleep(0.5); key(SUPER, SHIFT, ord("a"))
     check("Super+Shift+A opens it for drawing", overlay, monitors); time.sleep(1)
     drag(x + 50, y + 100, x + 250, y + 300); time.sleep(1.5)
@@ -86,6 +95,10 @@ try:
     check("and has the tool as well", overlay, monitors)
     time.sleep(1); key(ESC)
     check("which closes", overlay, 0)
+    for sum, result in (("3 hours to minutes", "180 min"), ("5 USD to EUR", "EUR ")):
+        time.sleep(1); key(SUPER); time.sleep(1)
+        [key(ord(c)) for c in ">calc " + sum]; time.sleep(1); key(0xff0d)
+        check(f"the calculator copies {sum}", lambda: text().startswith(result))
     check("no pixels are left behind", lambda: len(list((dir / "run").glob("caelestia-gnome-preview-*"))), 0)
 finally:
     if app:

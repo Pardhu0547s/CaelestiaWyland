@@ -15,11 +15,12 @@ import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import {ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
-import {PickPixel} from 'resource:///org/gnome/shell/ui/screenshot.js';
+import {PickPixel, showScreenshotUI} from 'resource:///org/gnome/shell/ui/screenshot.js';
 
 import {LockScreen} from './lock.js';
 import {Notifications} from './notifications.js';
 import {PanelItems} from './panel.js';
+import {Tray} from './tray.js';
 
 const TITLE_PREFIX = 'caelestia-gnome-layer:';
 const NOTIFICATIONS_HELPER = 'org.gnome.Shell.Notifications';
@@ -28,6 +29,9 @@ const KEYBINDINGS = [
 ];
 // GNOME has a shortcut named "screenshot" itself, and names are shared.
 const TOOLS = ['take-screenshot', 'annotate', 'pick-colour'];
+// GNOME's shortcut for its own screenshot tool, and where that works
+const PRINT = 'show-screenshot-ui';
+const PRINT_MODES = Shell.ActionMode.ALL & ~Shell.ActionMode.LOGIN_SCREEN;
 const BACKGROUND_NAMESPACE = 'caelestia-background';
 const WALLPAPER_DELAY_MS = 500;
 // Windows reach this far below Caelestia's frame, whose soft edge would show the wallpaper.
@@ -289,6 +293,18 @@ export default class CaelestiaExtension extends Extension {
                     this._shortcut('launcher');
             });
         }
+        if (this._settings.get_boolean('print-takes-screenshot')) {
+            this._printReplaced = true;
+            Main.wm.setCustomKeybindingHandler(PRINT, PRINT_MODES, (...args) => {
+                // Caelestia's tool would close an open menu, or be below the overview.
+                if (Main.actionMode === Shell.ActionMode.NORMAL && !this._lock?.shielded)
+                    this._tool('take-screenshot');
+                else
+                    showScreenshotUI(...args);
+            });
+        }
+        if (this._settings.get_boolean('hide-top-panel'))
+            this._tray = new Tray();
         this._limitOverview();
         if (this._settings.get_boolean('hide-osd')) {
             const extension = this;
@@ -311,6 +327,11 @@ export default class CaelestiaExtension extends Extension {
     _onDisconnected() {
         for (const name of [...KEYBINDINGS, ...TOOLS])
             Main.wm.removeKeybinding(name);
+        if (this._printReplaced)
+            Main.wm.setCustomKeybindingHandler(PRINT, PRINT_MODES, showScreenshotUI);
+        this._printReplaced = false;
+        this._tray?.destroy();
+        this._tray = null;
         if (this._overlayKeyId)
             global.display.disconnect(this._overlayKeyId);
         this._overlayKeyId = 0;
