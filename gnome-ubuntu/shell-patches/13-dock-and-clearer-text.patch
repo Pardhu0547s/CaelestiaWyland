@@ -195,7 +195,7 @@ index 28cba79..03e6b54 100644
                  absY: clockLoader.y
              }
 diff --git a/modules/background/DesktopClock.qml b/modules/background/DesktopClock.qml
-index 02cf9e6..02c094d 100644
+index 02cf9e6..65048e2 100644
 --- a/modules/background/DesktopClock.qml
 +++ b/modules/background/DesktopClock.qml
 @@ -6,6 +6,7 @@ import QtQuick.Layouts
@@ -215,7 +215,7 @@ index 02cf9e6..02c094d 100644
      required property real absX
      required property real absY
  
-@@ -21,10 +24,204 @@ Item {
+@@ -21,10 +24,214 @@ Item {
      readonly property bool bgEnabled: Config.background.desktopClock.background.enabled
      readonly property bool blurEnabled: bgEnabled && Config.background.desktopClock.background.blur && !RuntimeState.gameMode
      readonly property bool invertColors: Config.background.desktopClock.invertColors
@@ -229,11 +229,17 @@ index 02cf9e6..02c094d 100644
 +    property real brightest: 0
 +    // Without the darkest and brightest quarter
 +    property real darker: 0
++    property real lowest: 0
++    property real highest: 0
 +    property real brighter: 0
 +    readonly property var range: withWaves(darkest, brightest)
 +    readonly property var most: withWaves(darker, brighter)
++    // Neither dark nor bright text can be read on all of it, so bright letters get a thin dark edge
++    readonly property bool mixed: !bgEnabled && (extremes[0] + 0.05) / 0.05 < 4.5 && 1.05 / (extremes[1] + 0.05) < 4.5
++    readonly property var extremes: withWaves(lowest, highest)
++    readonly property color edge: fromLch(onBright ? 0.97 : 0.2, 0.07, toLch(Colours.palette.primary)[2])
 +    // Dark text where most of the wallpaper behind it is bright, and bright text elsewhere
-+    readonly property bool onBright: (bgEnabled ? light : (most[0] + 0.05) / 0.05 > 1.05 / (most[1] + 0.05)) !== invertColors
++    readonly property bool onBright: (bgEnabled ? light : !mixed && (most[0] + 0.05) / 0.05 > 1.05 / (most[1] + 0.05)) !== invertColors
 +    readonly property bool useContainers: light !== onBright
 +    readonly property color safePrimary: readable(useContainers ? Colours.palette.primaryContainer : Colours.palette.primary)
 +    // The secondary colour of the theme is nearly grey
@@ -362,6 +368,8 @@ index 02cf9e6..02c094d 100644
 +                if (!Config.background.wallpaperEnabled) {
 +                    root.darkest = 0;
 +                    root.brightest = 1;
++                    root.lowest = 0;
++                    root.highest = 1;
 +                    root.darker = 0;
 +                    root.brighter = 1;
 +                }
@@ -371,6 +379,8 @@ index 02cf9e6..02c094d 100644
 +            // A few stray pixels do not matter
 +            root.darkest = found[Math.floor(found.length * 0.15)];
 +            root.brightest = found[Math.floor(found.length * 0.85)];
++            root.lowest = found[Math.floor(found.length * 0.05)];
++            root.highest = found[Math.floor(found.length * 0.95)];
 +            root.darker = found[Math.floor(found.length * 0.25)];
 +            root.brighter = found[Math.floor(found.length * 0.75)];
 +        }
@@ -424,14 +434,78 @@ index 02cf9e6..02c094d 100644
  
      implicitWidth: layout.implicitWidth + (Tokens.padding.large * 4 * root.clockScale)
      implicitHeight: layout.implicitHeight + (Tokens.padding.extraLargeIncreased * root.clockScale)
-@@ -37,7 +234,7 @@ Item {
+@@ -37,9 +244,9 @@ Item {
          layer.enabled: Config.background.desktopClock.shadow.enabled
          layer.effect: MultiEffect {
              shadowEnabled: true
 -            shadowColor: "black"
-+            shadowColor: root.onBright ? "white" : "black"
-             shadowOpacity: Config.background.desktopClock.shadow.opacity
-             shadowBlur: Config.background.desktopClock.shadow.blur
+-            shadowOpacity: Config.background.desktopClock.shadow.opacity
+-            shadowBlur: Config.background.desktopClock.shadow.blur
++            shadowColor: root.mixed ? root.edge : root.onBright ? "white" : "black"
++            shadowOpacity: root.mixed ? 1 : Config.background.desktopClock.shadow.opacity
++            shadowBlur: root.mixed ? 0.12 : Config.background.desktopClock.shadow.blur
+         }
+ 
+         Loader {
+@@ -86,12 +293,16 @@ Item {
+                     text: Time.hourStr
+                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * 3 * root.clockScale).weight(Font.Bold).build()
+                     color: root.safePrimary
++                    style: root.mixed ? Text.Outline : Text.Normal
++                    styleColor: root.edge
+                 }
+ 
+                 StyledText {
+                     text: ":"
+                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * 3 * root.clockScale).build()
+                     color: root.safeTertiary
++                    style: root.mixed ? Text.Outline : Text.Normal
++                    styleColor: root.edge
+                     opacity: 0.8
+                     Layout.topMargin: -Tokens.padding.large * 1.5 * root.clockScale
+                 }
+@@ -100,6 +311,8 @@ Item {
+                     text: Time.minuteStr
+                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * 3 * root.clockScale).weight(Font.Bold).build()
+                     color: root.safeSecondary
++                    style: root.mixed ? Text.Outline : Text.Normal
++                    styleColor: root.edge
+                 }
+ 
+                 Loader {
+@@ -114,6 +327,8 @@ Item {
+                         text: Time.amPmStr
+                         font: Tokens.font.clock.size(Tokens.font.title.medium.pointSize * root.clockScale).build()
+                         color: root.safeSecondary
++                        style: root.mixed ? Text.Outline : Text.Normal
++                        styleColor: root.edge
+                     }
+                 }
+             }
+@@ -135,18 +350,24 @@ Item {
+                     text: Time.format("MMMM").toUpperCase()
+                     font: Tokens.font.clock.size(Tokens.font.title.medium.pointSize * root.clockScale).letterSpacing(4).weight(Font.Bold).build()
+                     color: root.safeSecondary
++                    style: root.mixed ? Text.Outline : Text.Normal
++                    styleColor: root.edge
+                 }
+ 
+                 StyledText {
+                     text: Time.format("dd")
+                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * root.clockScale).letterSpacing(2).weight(Font.Medium).build()
+                     color: root.safePrimary
++                    style: root.mixed ? Text.Outline : Text.Normal
++                    styleColor: root.edge
+                 }
+ 
+                 StyledText {
+                     text: Time.format("dddd")
+                     font: Tokens.font.clock.size(Tokens.font.body.large.pointSize * root.clockScale).letterSpacing(2).build()
+                     color: root.safeSecondary
++                    style: root.mixed ? Text.Outline : Text.Normal
++                    styleColor: root.edge
+                 }
+             }
          }
 diff --git a/modules/background/Visualiser.qml b/modules/background/Visualiser.qml
 index 375c571..3278d66 100644
