@@ -176,7 +176,6 @@ QtObject {
         { label: Tr.tr("Firmware"), description: Tr.tr("About"), page: 11, stack: [] },
         { label: Tr.trCtx("Shell", "the caelestia shell itself, not a unix shell"), description: Tr.tr("About"), page: 11, stack: [] },
         { label: Tr.trCtx("CLI", "the caelestia command line tool"), description: Tr.tr("About"), page: 11, stack: [] },
-        { label: Tr.trCtx("Lib", "the caelestia library shared by the shell and CLI"), description: Tr.tr("About"), page: 11, stack: [] },
-        { label: Tr.tr("Loaded plugins"), description: Tr.tr("About"), page: 11, stack: [] }
+        { label: Tr.trCtx("Lib", "the caelestia library shared by the shell and CLI"), description: Tr.tr("About"), page: 11, stack: [] }
     ]
 }
