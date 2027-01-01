@@ -171,3 +171,19 @@ index 8fdf532..66c67fe 100644
      if (runtimeDir.isEmpty() || signature.isEmpty())
          return {};
  
+diff --git a/src/wallpaper/wallpaper.cpp b/src/wallpaper/wallpaper.cpp
+index 035a2d8..d58c1c0 100644
+--- a/src/wallpaper/wallpaper.cpp
++++ b/src/wallpaper/wallpaper.cpp
+@@ -48,6 +48,11 @@ QFuture<scheme::SchemeData> dynamicScheme(
+     return media::analyseForPath(path)
+         .then([path, state, smart](const media::Analysis& analysis) {
+             if (analysis.colours.isEmpty()) {
++                // The default scheme is not dynamic, so later wallpapers would not change the colours any more
++                if (auto current = scheme::loadState()) {
++                    qCWarning(lcWallpaper) << "No colours found in" << path << "- keeping the current scheme";
++                    return QtFuture::makeReadyValueFuture(std::move(*current));
++                }
+                 qCWarning(lcWallpaper) << "No colours found in" << path << "- using default scheme";
+                 return scheme::defaultScheme();
+             }

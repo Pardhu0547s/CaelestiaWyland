@@ -9,8 +9,9 @@ uuid=caelestia-login@caelestia-dots.github.io
 extension=$root/usr/share/gnome-shell/extensions/$uuid
 db=$root/etc/dconf/db
 profile=$root/etc/dconf/profile/gdm
-settings=$db/gdm.d/96-caelestia-login
-lock=$db/gdm.d/locks/96-caelestia-login
+# The app GDM Settings deletes all files that come after its own, 95-gdm-settings, including locks
+settings=$db/gdm.d/90-caelestia-login
+former=("$db/gdm.d/96-caelestia-login" "$db/gdm.d/locks/96-caelestia-login")
 # Fluid Glass turns itself on here with a file that wins over ours, and a service rewrites it
 fluid=$db/gdm.d/99-fluid-glass
 fluid_unit=fluid-glass-login-sync.path
@@ -39,7 +40,7 @@ unit() {
 
 if [[ ${1-} == --uninstall ]]; then
     rm -rf "$extension"
-    rm -f "$settings" "$lock"
+    rm -f "$settings" "${former[@]}"
     if [[ -e $aside/99-fluid-glass ]]; then
         mv "$aside/99-fluid-glass" "$fluid"
         unit enable
@@ -64,7 +65,7 @@ if [[ -e $fluid ]]; then
     echo "Fluid Glass is off on the login screen. Its settings are kept in $aside."
 fi
 printf '[org/gnome/shell]\nenabled-extensions=["%s"]\ndisable-user-extensions=false\n' "$uuid" > "$settings"
-printf '/org/gnome/shell/enabled-extensions\n/org/gnome/shell/disable-user-extensions\n' > "$lock"
+rm -f "${former[@]}"
 # Ubuntu's own profile does not read these settings
 if [[ ! -e $profile ]]; then
     printf 'user-db:user\nsystem-db:gdm\nfile-db:/var/lib/gdm3/greeter-dconf-defaults\n' > "$profile"

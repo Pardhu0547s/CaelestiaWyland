@@ -83,7 +83,6 @@ build_plugin() {
     rm -rf "$src/plugin"
     mkdir -p "$src/plugin"
     cp -r "$repo/CMakeLists.txt" "$repo/plugin" "$src/plugin/"
-    patch -d "$src/plugin" -p1 -s < "$here/plugin-intel-gpu.patch"
     make_install "$src/plugin" "$src/plugin-build" -DENABLE_MODULES=plugin -DVERSION=1.0.0 \
         -DGIT_REVISION="$(git -C "$repo" rev-parse HEAD)" -DINSTALL_QMLDIR=lib/qt6/qml \
         -DCMAKE_CXX_FLAGS="-isystem $prefix/include"

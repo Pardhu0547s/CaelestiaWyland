@@ -1,0 +1,260 @@
+diff --git a/components/WindowPreview.qml b/components/WindowPreview.qml
+new file mode 100644
+index 0000000..1a32d1f
+--- /dev/null
++++ b/components/WindowPreview.qml
+@@ -0,0 +1,63 @@
++import QtQuick
++import Quickshell.Io
++
++// Picture of one window. GNOME has no protocol for this, so the extension takes them.
++Item {
++    id: root
++
++    property string address // Without the leading 0x
++    property bool live: visible
++    property size maxSize
++
++    readonly property bool hasContent: image.implicitWidth > 0
++    readonly property real ratio: Math.min(maxSize.width / Math.max(1, image.implicitWidth), maxSize.height / Math.max(1, image.implicitHeight))
++
++    function refresh(): void {
++        if (address && live && !request.running)
++            request.running = true;
++    }
++
++    implicitWidth: Math.round(image.implicitWidth * ratio)
++    implicitHeight: Math.round(image.implicitHeight * ratio)
++
++    onAddressChanged: {
++        image.source = "";
++        request.running = false;
++        refresh();
++    }
++    onLiveChanged: refresh()
++    Component.onCompleted: refresh()
++
++    Image {
++        id: image
++
++        anchors.fill: parent
++        asynchronous: true
++        cache: false
++        retainWhileLoading: true
++        mipmap: true
++    }
++
++    Timer {
++        running: root.live && root.address
++        repeat: true
++        interval: 1000
++        onTriggered: root.refresh()
++    }
++
++    Process {
++        id: request
++
++        property string asked
++
++        command: ["hyprctl", "preview", `0x${root.address}`]
++        onStarted: asked = root.address
++        stdout: StdioCollector {
++            onStreamFinished: {
++                const path = text.trim();
++                if (path && request.asked === root.address)
++                    image.source = `file://${path}`;
++            }
++        }
++    }
++}
+diff --git a/modules/bar/popouts/ActiveWindow.qml b/modules/bar/popouts/ActiveWindow.qml
+index cf58c3a..d44532e 100644
+--- a/modules/bar/popouts/ActiveWindow.qml
++++ b/modules/bar/popouts/ActiveWindow.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import QtQuick.Layouts
+-import Quickshell.Wayland
+ import Quickshell.Widgets
+ import Caelestia.Config
+ import Caelestia.Scheme
+@@ -25,8 +24,7 @@ Item {
+         RowLayout {
+             id: detailsRow
+ 
+-            anchors.left: parent.left
+-            anchors.right: parent.right
++            width: preview.hasContent ? preview.width : Tokens.sizes.bar.windowPreviewSize
+             spacing: Tokens.spacing.medium
+ 
+             IconImage {
+@@ -84,17 +82,16 @@ Item {
+         }
+ 
+         ClippingWrapperRectangle {
++            visible: preview.hasContent
+             color: "transparent"
+             radius: Tokens.rounding.medium
+ 
+-            ScreencopyView {
++            WindowPreview {
+                 id: preview
+ 
+-                captureSource: Hypr.activeToplevel?.wayland ?? null
+-                live: visible
+-
+-                constraintSize.width: Tokens.sizes.bar.windowPreviewSize
+-                constraintSize.height: Tokens.sizes.bar.windowPreviewSize
++                address: Hypr.activeToplevel?.address ?? ""
++                live: true
++                maxSize: Qt.size(Tokens.sizes.bar.windowPreviewSize, Tokens.sizes.bar.windowPreviewSize)
+             }
+         }
+     }
+diff --git a/modules/windowinfo/Preview.qml b/modules/windowinfo/Preview.qml
+index 58efe6c..8974ffb 100644
+--- a/modules/windowinfo/Preview.qml
++++ b/modules/windowinfo/Preview.qml
+@@ -4,11 +4,12 @@ import QtQuick
+ import QtQuick.Layouts
+ import Quickshell
+ import Quickshell.Hyprland
+-import Quickshell.Wayland
++import Quickshell.Widgets
+ import Caelestia.Config
+ import Caelestia.I18n
+ import Caelestia.Scheme
+ import qs.components
++import qs.utils
+ 
+ Item {
+     id: root
+@@ -28,7 +29,7 @@ Item {
+         anchors.topMargin: Tokens.padding.large
+         anchors.bottomMargin: Tokens.spacing.medium
+ 
+-        implicitWidth: view.implicitWidth
++        implicitWidth: Math.max(view.implicitWidth, height * 0.5)
+ 
+         color: Colours.tPalette.surfaceContainer
+         radius: Tokens.rounding.medium
+@@ -64,16 +65,23 @@ Item {
+             }
+         }
+ 
+-        ScreencopyView {
++        IconImage {
++            // Until the first picture arrives
++            anchors.centerIn: parent
++            visible: root.client && !view.hasContent
++            asynchronous: true
++            implicitSize: Math.round(parent.height * 0.3)
++            source: Icons.getAppIcon(root.client?.lastIpcObject.class ?? "", "image-missing")
++        }
++
++        WindowPreview {
+             id: view
+ 
+             anchors.centerIn: parent
+ 
+-            captureSource: root.client?.wayland ?? null
++            address: root.client?.address ?? ""
+             live: true
+-
+-            constraintSize.width: root.client ? parent.height * Math.min(root.screen.width / root.screen.height, root.client?.lastIpcObject.size[0] / root.client?.lastIpcObject.size[1]) : parent.height
+-            constraintSize.height: parent.height
++            maxSize: Qt.size(parent.height * root.screen.width / root.screen.height, parent.height)
+         }
+     }
+ 
+diff --git a/services/Brightness.qml b/services/Brightness.qml
+index d19e09e..0c1343e 100644
+--- a/services/Brightness.qml
++++ b/services/Brightness.qml
+@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
+ import Quickshell
++import Quickshell.Hyprland
+ import Quickshell.Io
+ import Caelestia.Config
+ import qs.components.misc
+@@ -65,6 +66,19 @@ Singleton {
+         ddcProc.running = true;
+     }
+ 
++    // On GNOME the extension reports every backlight change, such as the brightness keys
++    Connections {
++        function onRawEvent(event: HyprlandEvent): void {
++            if (event.name !== "gnomebrightness")
++                return;
++            const values = JSON.parse(event.data) ?? {};
++            for (const m of root.monitors)
++                m.applyReported(values[m.modelData.name]);
++        }
++
++        target: Hyprland
++    }
++
+     Variants {
+         id: variants
+ 
+@@ -204,8 +218,12 @@ Singleton {
+                         const val = parseInt(text.trim());
+                         monitor.brightness = val / 101;
+                     } else {
+-                        const [, , , cur, max] = text.split(" ");
+-                        monitor.brightness = parseInt(cur) / parseInt(max);
++                        if (monitor.isDdc) {
++                            const [, , , cur, max] = text.split(" ");
++                            monitor.brightness = parseInt(cur) / parseInt(max);
++                        } else {
++                            monitor.applyReported(JSON.parse(text)?.[monitor.modelData.name]);
++                        }
+                     }
+                 }
+             }
+@@ -221,6 +239,21 @@ Singleton {
+             }
+         }
+ 
++        // While the slider moves, reports still describe slightly older values
++        property real reported: NaN
++        readonly property Timer settle: Timer {
++            interval: 300
++            onTriggered: monitor.applyReported(monitor.reported)
++        }
++
++        function applyReported(value: var): void {
++            if (isDdc || isAppleDisplay || typeof value !== "number" || isNaN(value))
++                return;
++            reported = value;
++            if (!settle.running)
++                brightness = value;
++        }
++
+         function setBrightness(value: real): void {
+             value = Math.max(0, Math.min(1, value));
+             const rounded = Math.round(value * 100);
+@@ -238,8 +271,10 @@ Singleton {
+                 Quickshell.execDetached(["asdbctl", "set", rounded]);
+             else if (isDdc)
+                 Quickshell.execDetached(["ddcutil", "-b", busNum, "setvcp", "10", rounded]);
+-            else
+-                Quickshell.execDetached(["brightnessctl", "s", `${rounded}%`]);
++            else {
++                Quickshell.execDetached(["hyprctl", "setbrightness", modelData.name, value.toFixed(3)]);
++                settle.restart();
++            }
+ 
+             if (isDdc)
+                 timer.restart();
+@@ -251,7 +286,7 @@ Singleton {
+             else if (isDdc)
+                 initProc.command = ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"];
+             else
+-                initProc.command = ["sh", "-c", "echo a b c $(brightnessctl g) $(brightnessctl m)"];
++                initProc.command = ["hyprctl", "-j", "brightness"];
+ 
+             initProc.running = true;
+         }

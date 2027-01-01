@@ -15,6 +15,22 @@ def luminance(p):
     f = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
     return sum(k * f(v / 255) for k, v in zip((0.2126, 0.7152, 0.0722), p))
 
+def around(name):
+    """The darkest and brightest parts next to the clock's text."""
+    subprocess.run([here / "test-shot", dir, dir / f"clock-{name}.png"])
+    image = GdkPixbuf.Pixbuf.new_from_file(str(dir / f"clock-{name}.png"))
+    data, stride, n = image.get_pixels(), image.get_rowstride(), image.get_n_channels()
+    found = [luminance(data[y * stride + x * n:][:3]) for x in range(W - 600, W - 60) for y in (H - 172, H - 42)]
+    return min(found), max(found)
+
+def tint(name):
+    """How colourful the hours are: 0 for black, white and grey."""
+    image = GdkPixbuf.Pixbuf.new_from_file(str(dir / f"clock-{name}.png"))
+    data, stride, n = image.get_pixels(), image.get_rowstride(), image.get_n_channels()
+    area = sorted((data[y * stride + x * n:][:3] for x in range(W - 600, W - 490) for y in range(H - 140, H - 78)), key=luminance)
+    text = area[len(area) // 10] if name.split("-")[0] in DARK_TEXT else area[len(area) * 9 // 10]
+    return max(text) - min(text)
+
 def contrast(name):
     """Of the minutes with the part of the wallpaper next to them that is closest to their colour."""
     subprocess.run([here / "test-shot", dir, dir / f"clock-{name}.png"])
@@ -28,6 +44,7 @@ def contrast(name):
     ratio = lambda a, b: (max(a, b) + 0.05) / (min(a, b) + 0.05)
     return max(ratio(bright, max(behind)) if bright > max(behind) else 1, ratio(dark, min(behind)) if dark < min(behind) else 1)
 
+DARK_TEXT = "blue"
 plain = lambda *c: lambda x, y: c
 wallpapers = {"white": plain(255, 255, 255), "black": plain(0, 0, 0), "grey": plain(119, 119, 119),
               "cream": plain(250, 246, 233), "red": plain(208, 16, 16), "blue": plain(118, 181, 252),
@@ -42,9 +59,22 @@ try:
         out("caelestia", "scheme", "set", "-n", "dynamic", "-m", mode)
         for name, image in files.items():
             out("caelestia", "wallpaper", "set", str(image)); time.sleep(2.5)
+            if name == "checks": # No colour suits both, but the wallpaper is left as it is
+                check(f"nothing covers the wallpaper in the {mode} theme", lambda: [round(v, 1) for v in around(f"{name}-{mode}")], [0, 1])
+                continue
             last = []
-            check(f"the clock can be read on {name} in the {mode} theme", lambda: (last.append(round(contrast(f"{name}-{mode}"), 1)), last[-1] >= 4.5)[1])
+            check(f"the clock can be read on {name} in the {mode} theme", lambda: (last.append(round(contrast(f"{name}-{mode}"), 1)), last[-1] >= 3.5)[1])
             print(f"      contrast {last[-1]}")
+            if name in ("red", "blue"):
+                check("and keeps the wallpaper's colour", lambda: tint(f"{name}-{mode}") > 25)
+    scheme = lambda: json.loads((dir / "home/.local/state/caelestia/scheme.json").read_text())
+    clear = dir / "clear.png"
+    empty = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 64, 64); empty.fill(0); empty.savev(str(clear), "png", [], [])
+    out("caelestia", "wallpaper", "set", str(files["red"])); time.sleep(1.5); before = scheme()["colours"]["primary"]
+    out("caelestia", "wallpaper", "set", str(clear)); time.sleep(1.5)
+    check("a wallpaper without any colour keeps the theme", lambda: [scheme()["name"], scheme()["colours"]["primary"]], ["dynamic", before])
+    out("caelestia", "wallpaper", "set", str(files["blue"]))
+    check("and the next one changes it again", lambda: scheme()["colours"]["primary"] != before)
 finally:
     finish(session)
 report()

@@ -58,6 +58,7 @@ login=/usr/share/gnome-shell/extensions/caelestia-login@caelestia-dots.github.io
 if [[ -d $login ]]; then
     check "the login screen matches the project" cmp -s "$repo/gnome/login/extension.js" "$login/extension.js"
     active=$(DCONF_PROFILE=<(printf 'user-db:none\nsystem-db:gdm\n') dconf read /org/gnome/shell/enabled-extensions 2> /dev/null)
+    grep -qs "^system-db:gdm" /etc/dconf/profile/gdm || active=
     if [[ $active == *caelestia-login* ]]; then good "the login screen uses it"
     else fail "the login screen loads ${active:-nothing} instead: sudo $repo/gnome-ubuntu/install-login-screen.sh"; fi
 fi
@@ -68,8 +69,9 @@ if [[ -n $bridge ]]; then
     errors=$(grep -cE '^ *(ERROR|FATAL)' <<< "$log")
     if [[ $errors -eq 0 ]]; then good "no errors from the shell"; else fail "$errors errors from the shell: quickshell log -c caelestia"; fi
     journal=$(journalctl -b --no-pager "_PID=$(pgrep -U "$UID" -xo gnome-shell)" 2> /dev/null)
-    # GNOME's own dash logs the error left out here, without Caelestia, too
-    problems=$(grep -cE 'JS ERROR|Caelestia:' <<< "$(grep -v 'firstIcon.icon is null' <<< "$journal")")
+    # These are GNOME's own: its dash logs the first one without Caelestia, too, and its overview
+    # the second one after a short swipe with three fingers
+    problems=$(grep -cE 'JS ERROR|Caelestia:' <<< "$(grep -vE 'firstIcon.icon is null|Invalid overview shown transition' <<< "$journal")")
     if [[ $problems -eq 0 ]]; then good "no errors from the extension"; else fail "$problems lines about errors: journalctl -b | grep -E 'JS ERROR|Caelestia:'"; fi
     weather=$(grep 'services.weather' <<< "$log" | tail -1)
     [[ -z $weather ]] || note "weather, last problem: ${weather#*: }"

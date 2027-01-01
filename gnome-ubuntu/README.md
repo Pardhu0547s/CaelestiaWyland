@@ -137,7 +137,13 @@ nine when Caelestia's main colour changes (`syncAccent`).
 
 The clock on the desktop is dark on a bright part of the wallpaper and bright on a dark one.
 Its colours are those of the theme, made brighter or darker until they can be read on what is behind it.
-A soft shade helps where the wallpaper has both bright and dark parts.
+They always keep some of their colour, except on wallpapers that have none.
+Where the wallpaper has both bright and dark parts, the letters are bright with a thin dark edge.
+All digits take the same space, so nothing moves when the time changes.
+
+The slideshow changes to a random wallpaper from `~/Pictures/Wallpapers` at every interval. All are shown once
+before one comes again, and damaged pictures are left out. It is in the settings (Wallpaper & style), or in
+`~/.config/caelestia/slideshow.json`: `{ "enabled": true, "minutes": 30 }`. Game mode pauses it.
 
 ## Dock
 
@@ -179,7 +185,7 @@ sudo ./gnome-ubuntu/install-login-screen.sh
 
 This gives the login screen the same look, with your current colours. GDM still checks the password. Add
 `--uninstall` to undo it. If Fluid Glass is set up on the login screen, it is turned off there, as its settings
-would win; `--uninstall` brings it back. It has only been tested with a stand-in for GDM. If you are ever stuck there, press
+would win; `--uninstall` brings it back. The app GDM Settings can be used next to it, but its Reset turns this off. It has only been tested with a stand-in for GDM. If you are ever stuck there, press
 Ctrl+Alt+F3, log in and run it with `--uninstall`.
 
 ## Tests
@@ -197,6 +203,7 @@ password (they need the `dbus-daemon` package). Run one at a time, as they share
 ./gnome-ubuntu/tests/test-panel
 ./gnome-ubuntu/tests/test-weather
 ./gnome-ubuntu/tests/test-clock
+./gnome-ubuntu/tests/test-slideshow
 ./gnome-ubuntu/tests/test-restart
 ./gnome-ubuntu/tests/test-extras
 ./gnome-ubuntu/tests/test-settings

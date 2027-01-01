@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""End-to-end test of the wallpaper slideshow, and of the clock keeping its size while the time changes."""
+from testlib import *
+import gi; gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf
+
+folder = dir / "home/Pictures/Wallpapers"; folder.mkdir(parents=True, exist_ok=True)
+for n, colour in enumerate((0x204060ff, 0x602040ff, 0x406020ff, 0x206050ff)):
+    p = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 640, 400); p.fill(colour)
+    p.savev(str(folder / f"{n}.png"), "png", [], [])
+(folder / "broken.png").write_bytes((folder / "0.png").read_bytes()[:60])
+(folder / "0.png").rename(folder / "with #1 100% ü.png") # Names can have anything
+FIRST = "with #1 100% ü.png"
+
+conf, state = dir / "home/.config/caelestia", dir / "home/.local/state/caelestia"
+def current():
+    return pathlib.Path((state / "wallpaper/path.txt").read_text().strip()).name
+def slideshow(**options):
+    (conf / "slideshow.json").write_text(json.dumps(options))
+def restart():
+    js("Main.extensionManager.disableExtension('caelestia-gnome@local');1"); time.sleep(1)
+    js("Main.extensionManager.enableExtension('caelestia-gnome@local');1")
+    check("it starts again", lambda: js(f"{EXT}._active===true&&{EXT}._windows.size>=4"), timeout=25)
+    time.sleep(2)
+
+def columns(name):
+    """Where the parts of the clock on the desktop are: each column with something other than the wallpaper."""
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+    image = GdkPixbuf.Pixbuf.new_from_file(str(dir / f"{name}.png"))
+    data, stride, n = image.get_pixels(), image.get_rowstride(), image.get_n_channels()
+    return [any(max(data[y * stride + x * n:][:3]) > 130 for y in range(H - 140, H - 70, 3)) for x in range(W - 600, W - 60)]
+
+session = start()
+try:
+    ready(session); plug_mouse(); key(ESC)
+    out("caelestia", "scheme", "set", "-n", "dynamic")
+    out("caelestia", "wallpaper", "set", str(folder / FIRST)); time.sleep(6)
+    check("it is off at first", current, FIRST)
+    slideshow(enabled=True, minutes=0.05)
+    shown, end = [], time.time() + 40
+    while len(shown) < 9 and time.time() < end:
+        now = current()
+        if not shown or shown[-1] != now:
+            shown.append(now)
+        time.sleep(.2)
+    print("     ", *shown)
+    check("it goes on", lambda: len(shown), 9)
+    check("but leaves out a broken picture", lambda: "broken.png" in shown, False)
+    check("it shows all of them", lambda: set(shown[1:5]) == {"1.png", "2.png", "3.png", FIRST} or sorted(shown[1:4]) == ["1.png", "2.png", "3.png"])
+    check("never the same one twice in a row", lambda: all(a != b for a, b in zip(shown, shown[1:])))
+    theme = lambda: json.loads((state / "scheme.json").read_text())["name"]
+    check("and the theme still follows", theme, "dynamic")
+
+    slideshow(enabled=True, minutes=0.15); time.sleep(.5)
+    out("caelestia", "wallpaper", "set", str(folder / "2.png")); time.sleep(5)
+    check("one chosen by hand stays for the whole interval", current, "2.png")
+    check("and then it goes on", lambda: current() != "2.png", timeout=9)
+    slideshow(enabled=False, minutes=0.05); time.sleep(1.5); last = current(); time.sleep(6)
+    check("turning it off stops it", current, last)
+
+    out("caelestia", "wallpaper", "set", str(folder / FIRST))
+    file = conf / "shell.json"; config = json.loads(file.read_text())
+    config.setdefault("background", {})["desktopClock"] = {"enabled": True}
+    config["background"]["visualiser"] = {"enabled": False}; file.write_text(json.dumps(config))
+    times = ["11:11", "08:48", "12:27", "10:00"]
+    qml = dir / "home/.config/quickshell/caelestia/services/Time.qml"; text = qml.read_text()
+    for part, index in (("hourStr", 0), ("minuteStr", 1)):
+        text = text.replace(f'readonly property string {part}: timeComponents[{index}] ?? ""',
+            f'readonly property string {part}: {json.dumps([t.split(":")[index] for t in times])}[Math.floor(clock.seconds / 5) % 4]')
+    qml.write_text(text); restart()
+    found = {}
+    for i in range(4):
+        time.sleep(5 - time.time() % 5 + 1.5)
+        found[i] = columns(f"time-{i}")
+    def ends(c):
+        """Where the minutes end and AM or PM, the line and the date begin."""
+        return [x for x in range(300, len(c)) if c[x] != c[x - 1]][-12:]
+    check("nothing moves when the time changes", lambda: len({tuple(ends(c)) for c in found.values()}), 1)
+    check("and the time did change", lambda: len({tuple(c) for c in found.values()}) > 1)
+finally:
+    finish(session)
+report()
