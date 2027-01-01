@@ -93,7 +93,8 @@ void Wallpapers::commit() {
             })
         .onFailed(this, [this, path = m_current](const std::exception& e) {
             qCWarning(lcWallpapers) << "Unable to set" << path << "as wallpaper:" << e.what();
-            Toaster::instance()->toast(mark(u"Unable to set the wallpaper"_s), path, u"broken_image"_s, Toast::Type::Error);
+            Toaster::instance()->toast(
+                mark(u"Unable to set the wallpaper"_s), path, u"broken_image"_s, Toast::Type::Error);
             if (m_current == path)
                 reset();
         });

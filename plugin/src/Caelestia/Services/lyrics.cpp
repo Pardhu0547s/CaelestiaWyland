@@ -341,7 +341,7 @@ void Lyrics::trackReply(int reqId, QNetworkReply* reply) {
 void Lyrics::doLoad() {
     if (m_artist.isEmpty() && m_title.isEmpty()) {
         clearLines();
-            setLoading(false);
+        setLoading(false);
         return;
     }
 
