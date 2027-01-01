@@ -423,12 +423,13 @@ struct LayerXdgSurface {
 
 impl XdgSurfaceHandler for LayerXdgSurface {
     fn handle_configure(&mut self, slf: &Rc<XdgSurface>, serial: u32) {
+        let ctx = &mut *self.ctx.borrow_mut();
+        // Mutter may have sent this before it heard that the surface is gone. Answering then
+        // would be an error, which ends the connection and with it the shell.
+        let Some(layer) = ctx.layers.get_mut(&self.id) else { return };
         // The size is ours to decide, so Mutter's configures only need acknowledging.
         slf.send_ack_configure(serial);
-        let ctx = &mut *self.ctx.borrow_mut();
-        if let Some(layer) = ctx.layers.get_mut(&self.id)
-            && !layer.ready
-        {
+        if !layer.ready {
             layer.ready = true;
             ctx.arrange();
         }

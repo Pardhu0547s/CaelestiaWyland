@@ -17,6 +17,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
 import {LockScreen} from './lock.js';
+import {Notifications} from './notifications.js';
 import {PanelItems} from './panel.js';
 
 const TITLE_PREFIX = 'caelestia-gnome-layer:';
@@ -294,6 +295,7 @@ export default class CaelestiaExtension extends Extension {
         if (this._settings.get_boolean('replace-notifications')) {
             this._notificationsOwner = Gio.DBus.session.own_name(NOTIFICATIONS_HELPER,
                 Gio.BusNameOwnerFlags.REPLACE, null, null);
+            this._notifications = new Notifications();
         }
     }
 
@@ -310,6 +312,8 @@ export default class CaelestiaExtension extends Extension {
             Main.wm.allowKeybinding('toggle-application-view',
                 Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
         }
+        this._notifications?.destroy();
+        this._notifications = null;
         if (this._notificationsOwner) {
             Gio.DBus.session.unown_name(this._notificationsOwner);
             this._notificationsOwner = 0;
@@ -521,7 +525,12 @@ export default class CaelestiaExtension extends Extension {
             'workspace-changed', changed,
             'position-changed', moved,
             'size-changed', moved,
-            'shown', moved,
+            'shown', () => {
+                moved();
+                // A layer may want the keyboard from the start, which took no effect until now.
+                if (this._windows.get(window))
+                    this._updateFocus();
+            },
             'unmanaged', () => {
                 window.disconnectObject(this);
                 this._windows.delete(window);
@@ -564,7 +573,8 @@ export default class CaelestiaExtension extends Extension {
         // Mutter rejects moves before the first buffer; size-changed retries then.
         const {x, y, width} = window.get_frame_rect();
         if (width && (x !== layer.x || y !== layer.y))
-            window.move_frame(false, layer.x, layer.y);
+            // As if by the user: Mutter keeps others below the space reserved at the top.
+            window.move_frame(true, layer.x, layer.y);
     }
 
     _setStruts(struts) {

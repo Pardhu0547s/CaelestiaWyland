@@ -439,9 +439,17 @@ impl ExtSessionLockV1Handler for LockHandler {
 
 impl LockSurface {
     fn unmap(&self) {
+        // Mutter may have sent a configure already, and answering it now would be an error.
+        self.xdg_surface.set_handler(Gone);
         self.toplevel.send_destroy();
         self.xdg_surface.send_destroy();
     }
+}
+
+struct Gone;
+
+impl XdgSurfaceHandler for Gone {
+    fn handle_configure(&mut self, _: &Rc<XdgSurface>, _: u32) {}
 }
 
 struct LockXdgSurface {

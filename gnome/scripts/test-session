@@ -74,6 +74,15 @@ export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$dir/run/system-bus"
 for _ in $(seq 50); do [[ -S $dir/run/system-bus ]] && break; sleep 0.1; done
 "$repo/gnome/scripts/fake-gdm" "$dir/logins" ${GREETER-} &
 gdbus wait --address "$DBUS_SYSTEM_BUS_ADDRESS" --timeout 10 org.gnome.DisplayManager 2>/dev/null || sleep 1
+if [[ -n ${WITH_PIPEWIRE-} ]]; then
+    pipewire &
+    for _ in $(seq 50); do [[ -S $dir/run/pipewire-0 ]] && break; sleep 0.1; done
+    wireplumber --profile=policy & # without the part that opens real devices
+    pipewire-pulse &
+    for _ in $(seq 50); do [[ -S $dir/run/pulse/native ]] && break; sleep 0.1; done
+    pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=test media.class=Audio/Sink
+        object.linger=true audio.position=[FL FR] }' > /dev/null
+fi
 args=(); [[ -n ${GREETER-} ]] && args=(--mode=gdm)
 export CAELESTIA_LOGIN_SCHEME=$dir/login/scheme.json
 gnome-shell "${args[@]}" --headless --no-x11 --wayland-display=wayland-test "${sizes[@]/#/--virtual-monitor=}" \

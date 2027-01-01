@@ -106,5 +106,6 @@ XML
 
 cargo build --release --manifest-path "$repo/gnome/bridge/Cargo.toml"
 ln -sfn "$repo/gnome/bridge/target/release/caelestia-gnome-bridge" "$work/bin/hyprctl"
+ln -sfn "$repo/gnome/scripts/caelestia" "$work/bin/caelestia"
 glib-compile-schemas --strict "$repo/gnome/extension/schemas"
 echo "done; next: gnome/scripts/install"

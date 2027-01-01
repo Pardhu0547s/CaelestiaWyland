@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""End-to-end test of the screen recorder, and of notifications that go to GNOME first.
+
+PipeWire runs without any real device, so that nothing is heard or recorded outside."""
+from testlib import *
+
+os.environ["WITH_PIPEWIRE"] = "1"
+(dir / "config").mkdir(parents=True, exist_ok=True)
+videos = dir / "home/Videos/Recordings"
+(dir / "data/applications").mkdir(parents=True)
+(dir / "data/applications/org.test.Probe.desktop").write_text(
+    "[Desktop Entry]\nType=Application\nName=Probe\nIcon=face-smile\nExec=true\nDBusActivatable=true\n")
+
+def caelestia(*args):
+    return subprocess.run([repo / "gnome/scripts/caelestia", *args], env=dict(
+        env(), PATH=f"{repo}/.gnome/bin:{os.environ['PATH']}"), capture_output=True, text=True, timeout=40)
+
+def probe(path):
+    """Kinds of streams, duration and size of a recording."""
+    d = json.loads(out("ffprobe", "-v", "error", "-of", "json", "-show_streams", "-show_format", path))
+    video = next(s for s in d["streams"] if s["codec_type"] == "video")
+    return sorted(s["codec_type"] for s in d["streams"]), float(d["format"]["duration"]), [video["width"], video["height"]]
+
+def gtk_notify(app, id, **fields):
+    from gi.repository import GLib
+    values = {k: GLib.Variant("s", v) for k, v in fields.items() if k != "buttons"}
+    if "buttons" in fields:
+        values["buttons"] = GLib.Variant("aa{sv}", [{"label": GLib.Variant("s", l), "action": GLib.Variant("s", a)}
+                                                    for l, a in fields["buttons"]])
+    return out("gdbus", "call", "--session", "-d", "org.gtk.Notifications", "-o", "/org/gtk/Notifications",
+               "-m", "org.gtk.Notifications.AddNotification", app, id, GLib.Variant("a{sv}", values).print_(True))
+
+state = dir / "run/caelestia/record.json"
+files = lambda: sorted(videos.glob("recording_*.mp4"))
+running = lambda: state.exists()
+session = start()
+monitor = None
+try:
+    check("shell maps its layers", lambda: js(
+        "global.display.list_all_windows().filter(w=>w.get_title()?.startsWith('caelestia-gnome-layer')).length>=6"), timeout=25)
+    js("Main.overview.hide();1"); time.sleep(1)
+
+    # --- Notifications ---
+    titles = lambda: js("JSON.stringify(Main.messageTray.getSources().flatMap(s=>s.notifications.map(n=>n.title)))")
+    banner = lambda: js("Main.messageTray._notification?.title ?? null")
+    js("Main.messageTray._notification?.destroy();1")
+    log = open(dir / "notify.log", "w")
+    monitor = subprocess.Popen(["dbus-monitor", "--session", "interface='org.freedesktop.Notifications'",
+                                "interface='org.freedesktop.Application'"], env=env(), stdout=log)
+    time.sleep(0.5)
+    sent = lambda text: text in (dir / "notify.log").read_text()
+    gtk_notify("org.test.Probe", "one", title="From an app", body="1 < 2 & so on", buttons=[("Reply", "app.reply")])
+    check("GNOME receives an app's notification", lambda: "From an app" in titles())
+    check("Caelestia shows it", lambda: sent("1 &lt; 2 &amp; so on") and sent('"Reply"'))
+    time.sleep(1); subprocess.run([here / "test-shot", dir, dir / "notification.png"])
+    check("and GNOME does not", banner, None)
+    js("imports.gi.Gio.DBus.session.call('org.gtk.Notifications','/org/gtk/Notifications','org.gtk.Notifications',"
+       "'RemoveNotification',new imports.gi.GLib.Variant('(ss)',['org.test.Probe','one']),null,0,-1,null,null);1")
+    check("an app can take it back", lambda: (js(EXT + "._notifications._ids.size"), sent("member=CloseNotification")), (0, True))
+    gtk_notify("org.test.Probe", "two", title="Second", body="x")
+    check("a second one arrives", lambda: js(EXT + "._notifications._ids.size"), 1)
+    check("clearing Caelestia's notifications clears GNOME's", lambda: (ipc("notifs", "clear"), time.sleep(0.3), "Second" in titles())[2], False)
+
+    # --- Recording ---
+    check("nothing is being recorded", running, False)
+    r = caelestia("record", "start", "screen")
+    print("      ", r.stderr.strip()) if r.stderr else None
+    check("recording starts", lambda: (r.returncode, running()), (0, True))
+    check("a second one is refused", lambda: caelestia("record", "start", "screen").returncode, 1)
+    time.sleep(2)
+    caelestia("record", "toggle-pause")
+    check("it pauses", lambda: json.loads(state.read_text())["pausedSince"] > 0)
+    time.sleep(3)
+    caelestia("record", "toggle-pause")
+    check("and continues", lambda: json.loads(state.read_text())["pausedSince"], 0)
+    time.sleep(2)
+    check("it stops", lambda: caelestia("record", "stop").returncode, 0)
+    check("one file is left", lambda: (len(files()), running(), len(list(videos.glob(".*")))), (1, False, 0))
+    kinds, seconds, size = probe(files()[0])
+    scale = float(os.environ.get("SCALE", 1))
+    check("with the screen", lambda: (kinds, [abs(size[0] - W * scale) < 4, abs(size[1] - H * scale) < 4]), (["video"], [True, True]))
+    check("and without the pause", lambda: 2 < seconds < 6.5)
+
+    region = subprocess.Popen([repo / "gnome/scripts/caelestia", "record", "start", "region", "--sound"],
+        env=dict(env(), PATH=f"{repo}/.gnome/bin:{os.environ['PATH']}"), stderr=subprocess.PIPE, text=True)
+    time.sleep(2)
+    LAYER = ("global.display.list_all_windows().find(w=>w.get_title()==='caelestia-gnome-layer:'+[..." + EXT
+             + "._layers.values()].find(l=>l.namespace.includes('region')).id)")
+    check("the area overlay covers the screen and has the keyboard", lambda: js(
+        f"const w={LAYER}, r=w.get_frame_rect();JSON.stringify([r.x,r.y,w.has_focus()])"), [0, 0, True])
+    move(200, 150); time.sleep(0.2); move(300, 200); time.sleep(0.3)
+    button = lambda s: js(f"_p.notify_button(imports.gi.GLib.get_monotonic_time(),1,{s});1")
+    button(1); time.sleep(0.2); move(500, 300); time.sleep(0.2); move(700, 500); time.sleep(0.3)
+    subprocess.run([here / "test-shot", dir, dir / "region.png"])
+    button(0)
+    check("recording an area starts", lambda: (region.wait(20), running()), (0, True), timeout=25)
+    time.sleep(2.5)
+    check("it stops too", lambda: caelestia("record", "stop").returncode, 0)
+    check("a second file is left", lambda: len(files()), 2)
+    kinds, seconds, size = probe(files()[1])
+    check("with sound", lambda: (kinds, seconds > 1), (["audio", "video"], True))
+    check("of the area only", lambda: [abs(size[0] - 400 * scale) < 6, abs(size[1] - 300 * scale) < 6], [True, True])
+
+    region = subprocess.Popen([repo / "gnome/scripts/caelestia", "record", "start", "region"],
+        env=dict(env(), PATH=f"{repo}/.gnome/bin:{os.environ['PATH']}"), stderr=subprocess.PIPE, text=True)
+    time.sleep(1.5); key(0xffe1); time.sleep(0.3); key(ESC) # the first key only creates the keyboard
+    check("Escape cancels", lambda: (region.wait(10), running()), (0, False), timeout=15) or print("      ", region.stderr.read())
+
+    for _ in range(4): # Mutter still talks about the overlay after it is gone
+        region = subprocess.Popen([repo / "gnome/scripts/caelestia", "record", "start", "region"],
+            env=dict(env(), PATH=f"{repo}/.gnome/bin:{os.environ['PATH']}"), stderr=subprocess.DEVNULL)
+        time.sleep(1.2); key(ESC); region.wait(10)
+    check("the shell survives doing that often", lambda: region.returncode, 0)
+
+    # From Caelestia's own card.
+    ipc("drawers", "toggle", "utilities"); time.sleep(1.5)
+    subprocess.run([here / "test-shot", dir, dir / "utilities.png"])
+    click(W - 140, H - 367)
+    check("the button in the utilities starts a recording", running)
+    time.sleep(1.5)
+    subprocess.run([here / "test-shot", dir, dir / "recording.png"])
+    check("which ends like the others", lambda: (caelestia("record", "stop").returncode, len(files())), (0, 3))
+finally:
+    if monitor:
+        monitor.terminate()
+    if running():
+        caelestia("record", "stop")
+    finish(session)
+report()

@@ -444,7 +444,13 @@ fn run(args: &[String]) -> Result<ExitCode, Error> {
             && state.is_not_destroyed()
             && let Err(e) = state.dispatch_available()
         {
-            log::error!("wayland connection failed: {e}");
+            let mut reason = e.to_string();
+            let mut source = std::error::Error::source(&e);
+            while let Some(e) = source {
+                reason = format!("{reason}: {e}");
+                source = e.source();
+            }
+            log::error!("wayland connection failed: {reason}");
             let _ = child.kill();
             child.wait()?;
             return Ok(ExitCode::FAILURE);
