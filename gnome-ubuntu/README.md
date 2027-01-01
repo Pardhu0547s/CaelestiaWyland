@@ -62,7 +62,7 @@ It may contain any of these; `null` removes a shortcut, and the names are at the
 ```sh
 sudo apt install \
     build-essential clang cmake ninja-build meson pkg-config fish ddcutil brightnessctl \
-    lm-sensors libsensors-dev libaubio-dev libpipewire-0.3-dev libqalculate-dev swappy \
+    lm-sensors libsensors-dev libaubio-dev libpipewire-0.3-dev libqalculate-dev \
     qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-declarative-private-dev \
     qt6-wayland-dev qt6-wayland-private-dev qt6-shadertools-dev qt6-multimedia-dev \
     qt6-image-formats-plugins qt6-svg-dev qt6-l10n-tools qt6-tools-dev libqt6sql6-sqlite \
