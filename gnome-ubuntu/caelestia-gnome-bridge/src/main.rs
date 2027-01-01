@@ -124,6 +124,8 @@ fn spawn_shell(socket: RawFd) -> std::io::Result<Child> {
         .env("WAYLAND_SOCKET", socket.to_string())
         .env("HYPRLAND_INSTANCE_SIGNATURE", hypr::INSTANCE)
         .env("QT_QPA_PLATFORM", "wayland")
+        // The settings have a close button of their own
+        .env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
         .env("QS_DISABLE_CRASH_HANDLER", "1")
         .env("QS_PRIVATE_ENV", PRIVATE_ENV)
         .stdin(std::process::Stdio::null())

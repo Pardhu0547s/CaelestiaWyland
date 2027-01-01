@@ -69,7 +69,7 @@ try:
     js(f"{WIN}.maximize();1"); time.sleep(1)
     check("it reaches one pixel under the frame", lambda: js(
         f"const r={WIN}.get_frame_rect(),s={EXT}._struts[0];"
-        "JSON.stringify([r.x-s.left,r.y-s.top,r.x+r.width+s.right-global.stage.width])"), [-1, -1, 1])
+        "JSON.stringify([r.x-s.left,r.y-s.top,r.x+r.width+s.right-Main.layoutManager.monitors[0].width])"), [-1, -1, 1])
     subprocess.run([here / "test-shot", dir, dir / "window.png"])
     app.kill()
 

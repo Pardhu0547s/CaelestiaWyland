@@ -17,8 +17,10 @@ import * as KeyboardStatus from 'resource:///org/gnome/shell/ui/status/keyboard.
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {LockScreen} from './lock.js';
+import {Notifications} from './notifications.js';
 import {PanelItems} from './panel.js';
 import {StyleSync} from './style.js';
+import {SystemStyle} from './system.js';
 
 // Free in a default Ubuntu session. Tapping Super opens the launcher.
 // ~/.config/caelestia/gnome.json can change these and the switches below.
@@ -46,6 +48,10 @@ const OPTIONS = {
     syncWallpaper: true,
     // The same for the light or dark style
     syncStyle: true,
+    // GNOME's dialogs and switchers use Caelestia's colours
+    styleDialogs: true,
+    // GNOME's accent colour, which apps use, becomes the one closest to Caelestia's
+    syncAccent: true,
 };
 
 const LAYER_TITLE = 'caelestia-layer:';
@@ -159,6 +165,8 @@ export default class CaelestiaExtension extends Extension {
         this._followWallpaper();
         if (this._options.syncStyle)
             this._style = new StyleSync(mode => this._run('scheme', 'set', '-m', mode));
+        this._systemStyle = new SystemStyle(this.path,
+            {dialogs: this._options.styleDialogs, accent: this._options.syncAccent});
     }
 
     disable() {
@@ -183,6 +191,8 @@ export default class CaelestiaExtension extends Extension {
         this._unfollowWallpaper();
         this._style?.destroy();
         this._style = null;
+        this._systemStyle?.destroy();
+        this._systemStyle = null;
         this._setScreensOn(true);
         this._lock.destroy();
         this._lock = null;
@@ -448,6 +458,7 @@ export default class CaelestiaExtension extends Extension {
 
         this._takeNotifications().catch(e =>
             console.warn(`Caelestia: notifications stay with GNOME: ${e.message}`));
+        this._notifications = new Notifications();
 
         this._limitOverview();
 
@@ -477,7 +488,8 @@ export default class CaelestiaExtension extends Extension {
         });
         const service = 'org.gnome.Shell.Notifications';
         const owner = await bus('GetNameOwner', '(s)', ['org.freedesktop.Notifications']);
-        if (owner !== await bus('GetNameOwner', '(s)', [service]))
+        // It is gone for a moment if Caelestia restarts during this
+        if (owner !== await bus('GetNameOwner', '(s)', [service]).catch(() => null))
             return;
         const pid = await bus('GetConnectionUnixProcessID', '(s)', [owner]);
         GLib.spawn_async(null, ['kill', `${pid}`], null, GLib.SpawnFlags.SEARCH_PATH, null);
@@ -512,6 +524,8 @@ export default class CaelestiaExtension extends Extension {
         if (!this._active)
             return;
         this._active = false;
+        this._notifications.destroy();
+        this._notifications = null;
         global.display.disconnect(this._accelId);
         for (const action of this._accels.keys()) {
             Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NONE);
@@ -720,8 +734,16 @@ export default class CaelestiaExtension extends Extension {
             this._place(id);
             this._lock?.sync();
         };
-        this._winSignals.get(win).push(win.connect('shown', place), win.connect('size-changed', place));
+        // GNOME places a new window itself at some point, which undoes a move from before that
+        let tries = 20;
+        const moved = () => {
+            if (tries-- > 0)
+                this._after(0, () => this._windows.get(id) === win && this._place(id));
+        };
+        this._winSignals.get(win).push(win.connect('shown', place), win.connect('shown', moved),
+            win.connect('size-changed', place), win.connect('position-changed', moved));
         this._place(id);
+        this._after(200, () => this._windows.get(id) === win && this._place(id));
     }
 
     _place(id) {
@@ -1085,6 +1107,7 @@ export default class CaelestiaExtension extends Extension {
                     class: w.get_wm_class() ?? '', title: w.get_title() ?? '',
                     x: r.x, y: r.y, w: r.width, h: r.height, pid: w.get_pid(), monitor: w.get_monitor(),
                     fullscreen: w.is_fullscreen() && !w.minimized,
+                    minimized: w.minimized,
                     floating: !w.is_maximized(), pinned: setAside.get(w)?.above ?? w.is_above(),
                     special: setAside.get(w)?.name ?? null,
                     xwayland: w.get_client_type() === Meta.WindowClientType.X11,
@@ -1417,6 +1440,14 @@ export default class CaelestiaExtension extends Extension {
                 win.make_above();
                 win.stick();
             }
+            break;
+        case 'focus':
+            if (setAside.has(win))
+                this._showSpecial(setAside.get(win).name);
+            Main.activateWindow(win, global.display.get_current_time_roundtrip());
+            break;
+        case 'minimize':
+            win.minimize();
             break;
         case 'close':
             win.delete(time);

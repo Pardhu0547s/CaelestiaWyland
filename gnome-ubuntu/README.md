@@ -49,7 +49,9 @@ It may contain any of these; `null` removes a shortcut, and the names are at the
     "shortcuts": { "<Super>g": "sidebar", "<Super>k": null },
     "hideAppGrid": false,
     "syncWallpaper": false,
-    "syncStyle": false
+    "syncStyle": false,
+    "styleDialogs": false,
+    "syncAccent": false
 }
 ```
 
@@ -128,6 +130,25 @@ set `"lock": {"enabled": false}` in `~/.config/caelestia/shell.json`.
 
 A wallpaper chosen in GNOME is used in Caelestia, and the other way round. The same goes for the light or dark
 style. Caelestia picks that to suit a new wallpaper, so GNOME's apps follow. See `gnome.json` above to turn it off.
+
+GNOME's own dialogs (logging out, passwords, running a command), its window switcher and its remaining indicators
+use Caelestia's colours as well (`styleDialogs`). The accent colour of GNOME's apps becomes the closest of GNOME's
+nine when Caelestia's main colour changes (`syncAccent`).
+
+The clock on the desktop is dark on a bright part of the wallpaper and bright on a dark one.
+
+## Dock
+
+The dock shows pinned and open apps at the bottom of each screen. It makes room for windows and comes back when the
+cursor reaches the bottom edge. Clicking an app opens it, brings its window to the front, goes on to its next window
+or minimizes the only one. The middle button opens another window. The right button shows more: pin, unpin, move, close.
+
+Settings > Panels > Dock can keep it on screen, show it at the edge only, change the size or turn it off. These are
+stored in `~/.config/caelestia/dock.json`.
+
+## Notifications
+
+Caelestia shows all notifications, including those that GNOME and its apps hand to GNOME Shell directly.
 
 ## Recording, special workspace and game mode
 

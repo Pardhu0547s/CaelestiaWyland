@@ -140,19 +140,6 @@ index fc4336b..d44532e 100644
              }
          }
      }
-diff --git a/modules/bar/popouts/Bluetooth.qml b/modules/bar/popouts/Bluetooth.qml
-index 9f4d8a9..9358159 100644
---- a/modules/bar/popouts/Bluetooth.qml
-+++ b/modules/bar/popouts/Bluetooth.qml
-@@ -16,7 +16,7 @@ ColumnLayout {
- 
-     required property PopoutState popouts
- 
--    width: 300
-+    width: Tokens.sizes.bar.networkWidth
-     spacing: Tokens.spacing.small
- 
-     StyledText {
 diff --git a/modules/launcher/AppList.qml b/modules/launcher/AppList.qml
 index 5000c00..176f695 100644
 --- a/modules/launcher/AppList.qml
@@ -399,20 +386,6 @@ index 0000000..60ecfe9
 +        }
 +    }
 +}
-diff --git a/modules/lock/NotifDock.qml b/modules/lock/NotifDock.qml
-index 8ef90ed..b920ec2 100644
---- a/modules/lock/NotifDock.qml
-+++ b/modules/lock/NotifDock.qml
-@@ -51,6 +51,9 @@ ColumnLayout {
-                 spacing: Tokens.spacing.largeIncreased
- 
-                 Image {
-+                    Layout.preferredWidth: clipRect.width * 0.8
-+                    Layout.preferredHeight: Layout.preferredWidth * implicitHeight / Math.max(1, implicitWidth)
-+
-                     asynchronous: true
-                     source: Paths.absolutePath(Config.paths.lockNoNotifsPic)
-                     fillMode: Image.PreserveAspectFit
 diff --git a/modules/nexus/NavPane.qml b/modules/nexus/NavPane.qml
 index ed67595..b8c0a7d 100644
 --- a/modules/nexus/NavPane.qml
@@ -1217,35 +1190,6 @@ index 2956a2b..3dfa86c 100644
              }
          }
      }
-diff --git a/modules/sidebar/NotifDock.qml b/modules/sidebar/NotifDock.qml
-index a8d6ecb..aa2ebcd 100644
---- a/modules/sidebar/NotifDock.qml
-+++ b/modules/sidebar/NotifDock.qml
-@@ -96,6 +96,9 @@ Item {
-                 spacing: Tokens.spacing.extraLarge
- 
-                 Image {
-+                    Layout.preferredWidth: clipRect.width * 0.8
-+                    Layout.preferredHeight: Layout.preferredWidth * implicitHeight / Math.max(1, implicitWidth)
-+
-                     asynchronous: true
-                     source: Paths.absolutePath(Config.paths.noNotifsPic)
-                     fillMode: Image.PreserveAspectFit
-diff --git a/modules/utilities/cards/RecordingList.qml b/modules/utilities/cards/RecordingList.qml
-index 971f99e..2b09f86 100644
---- a/modules/utilities/cards/RecordingList.qml
-+++ b/modules/utilities/cards/RecordingList.qml
-@@ -90,8 +90,8 @@ ColumnLayout {
-                     const matches = time.match(/^recording_(\d{4})(\d{2})(\d{2})_(\d{2})-(\d{2})-(\d{2})/);
-                     if (!matches)
-                         return time;
--                    const date = new Date(...matches.slice(1));
--                    date.setMonth(date.getMonth() - 1); // Woe (months start from 0)
-+                    const [year, month, day, hour, minute, second] = matches.slice(1).map(Number);
-+                    const date = new Date(year, month - 1, day, hour, minute, second);
-                     const dateStr = date.toLocaleDateString(Qt.locale(), Locale.ShortFormat);
-                     const timeStr = Tr.formatDateTime(date, Units.twelveHourClock ? "h:mm a" : "hh:mm");
-                     // TRANSLATORS: %1 = date, %2 = time
 diff --git a/modules/windowinfo/Preview.qml b/modules/windowinfo/Preview.qml
 index ddbdf6f..80656fc 100644
 --- a/modules/windowinfo/Preview.qml

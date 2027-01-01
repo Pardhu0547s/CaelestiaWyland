@@ -1,5 +1,0 @@
---- a/modules/lock/weather/BriefInfo.qml
-+++ b/modules/lock/weather/BriefInfo.qml
-@@ -50 +50 @@
--        text: Tr.tr("Feels like %1").arg(Weather.temp)
-+        text: Tr.tr("Feels like %1").arg(Weather.feelsLike)

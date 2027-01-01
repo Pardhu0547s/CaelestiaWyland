@@ -1,0 +1,1746 @@
+diff --git a/components/WindowFrame.qml b/components/WindowFrame.qml
+new file mode 100644
+index 0000000..3e0c929
+--- /dev/null
++++ b/components/WindowFrame.qml
+@@ -0,0 +1,47 @@
++import QtQuick
++import Quickshell
++
++// Moves and resizes a window without a title bar: put it behind the content, and the edges come on top
++Item {
++    id: root
++
++    required property FloatingWindow win
++    property int edge: 6
++
++    anchors.fill: parent
++
++    MouseArea {
++        property point start
++
++        anchors.fill: parent
++        onPressed: event => start = Qt.point(event.x, event.y)
++        onPositionChanged: event => {
++            if (pressed && Math.hypot(event.x - start.x, event.y - start.y) > 4)
++                root.win.startSystemMove();
++        }
++        onDoubleClicked: root.win.maximized = !root.win.maximized
++    }
++
++    Repeater {
++        parent: root.parent
++        model: root.win.maximized ? [] : [Qt.TopEdge, Qt.BottomEdge, Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge | Qt.LeftEdge, Qt.TopEdge | Qt.RightEdge, Qt.BottomEdge | Qt.LeftEdge, Qt.BottomEdge | Qt.RightEdge]
++
++        MouseArea {
++            required property int modelData
++            readonly property bool atLeft: modelData & Qt.LeftEdge
++            readonly property bool atRight: modelData & Qt.RightEdge
++            readonly property bool atTop: modelData & Qt.TopEdge
++            readonly property bool atBottom: modelData & Qt.BottomEdge
++            readonly property bool corner: (atLeft || atRight) && (atTop || atBottom)
++            readonly property int size: corner ? root.edge * 2 : root.edge
++
++            z: corner ? 1001 : 1000
++            x: atRight ? root.width - width : 0
++            y: atBottom ? root.height - height : 0
++            width: atLeft || atRight ? size : root.width
++            height: atTop || atBottom ? size : root.height
++            cursorShape: !corner ? (atLeft || atRight ? Qt.SizeHorCursor : Qt.SizeVerCursor) : atLeft === atTop ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
++            onPressed: root.win.startSystemResize(modelData)
++        }
++    }
++}
+diff --git a/components/controls/ColourPicker.qml b/components/controls/ColourPicker.qml
+index 4adc7b5..fe83adb 100644
+--- a/components/controls/ColourPicker.qml
++++ b/components/controls/ColourPicker.qml
+@@ -274,7 +274,7 @@ RowLayout {
+             StyledText {
+                 anchors.centerIn: parent
+                 text: Tr.tr("No recent colours")
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+ 
+                 opacity: recentRepeater.count === 0 ? 1 : 0
+ 
+diff --git a/components/controls/StyledTextField.qml b/components/controls/StyledTextField.qml
+index e4ac6ed..10a59c9 100644
+--- a/components/controls/StyledTextField.qml
++++ b/components/controls/StyledTextField.qml
+@@ -99,7 +99,7 @@ TextFieldBase {
+             renderType: Text.QtRendering
+ 
+             text: root.placeholderText
+-            color: root.isError ? Colours.palette.error : (root.activeFocus ? Colours.palette.primary : root.text ? Colours.palette.outline : root.placeholderTextColor)
++            color: root.isError ? Colours.palette.error : (root.activeFocus ? Colours.palette.primary : root.text ? Colours.palette.onSurfaceVariant : root.placeholderTextColor)
+ 
+             states: [
+                 State {
+diff --git a/components/filedialog/FileDialog.qml b/components/filedialog/FileDialog.qml
+index de0bcea..b143442 100644
+--- a/components/filedialog/FileDialog.qml
++++ b/components/filedialog/FileDialog.qml
+@@ -116,6 +116,10 @@ LazyLoader {
+         contentItem.Keys.onUpPressed: folderContents.navUp()
+         contentItem.Keys.onDownPressed: folderContents.navDown()
+ 
++        WindowFrame {
++            win: root
++        }
++
+         Item {
+             anchors.fill: parent
+             opacity: blobGroup.color.a
+diff --git a/components/filedialog/FolderContents.qml b/components/filedialog/FolderContents.qml
+index bc3346a..3f214fb 100644
+--- a/components/filedialog/FolderContents.qml
++++ b/components/filedialog/FolderContents.qml
+@@ -213,7 +213,7 @@ Item {
+                             return Tr.tr("Hey. There really is nothing here...");
+                         return Tr.tr("Nothing to see here... I mean it, really.");
+                     }
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.body.medium
+                     animate: true
+                 }
+diff --git a/components/widgets/notifs/NotifGroupHeader.qml b/components/widgets/notifs/NotifGroupHeader.qml
+index 903a3ef..e5b5614 100644
+--- a/components/widgets/notifs/NotifGroupHeader.qml
++++ b/components/widgets/notifs/NotifGroupHeader.qml
+@@ -55,7 +55,7 @@ Item {
+         animate: true
+         text: Tr.trMarked(root.timeStr)
+         color: {
+-            const col = root.urgency === NotifData.Critical && (root.single || !root.expanded) ? Colours.palette.secondary : Colours.palette.outline;
++            const col = root.urgency === NotifData.Critical && (root.single || !root.expanded) ? Colours.palette.secondary : Colours.palette.onSurfaceVariant;
+             return root.expanded && !root.single ? Qt.alpha(col, 0) : col;
+         }
+         font: Tokens.font.body.small
+diff --git a/components/widgets/notifs/NotifItem.qml b/components/widgets/notifs/NotifItem.qml
+index 15d97fa..c5697ca 100644
+--- a/components/widgets/notifs/NotifItem.qml
++++ b/components/widgets/notifs/NotifItem.qml
+@@ -132,7 +132,7 @@ StyledRect {
+             animate: root.ready
+             textFormat: Text.RichText
+             text: CUtils.elideMarkdown(root.modelData.body, font, root.width - root.compactBodyOffset)
+-            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
++            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.onSurfaceVariant : Colours.palette.onSurfaceVariant
+         }
+ 
+         Behavior on anchors.leftMargin {
+@@ -181,7 +181,7 @@ StyledRect {
+         sourceComponent: StyledText {
+             animate: true
+             text: Tr.trMarked(root.modelData.timeStr)
+-            color: root.critical ? Colours.palette.secondary : Colours.palette.outline
++            color: root.critical ? Colours.palette.secondary : Colours.palette.onSurfaceVariant
+             font: Tokens.font.body.small
+         }
+ 
+@@ -233,7 +233,7 @@ StyledRect {
+             animate: root.ready
+             textFormat: Text.MarkdownText
+             text: root.colourLinks(root.modelData.body.replace(/(.)\n(?!\n)/g, "$1\n\n"), Colours.palette.primary) || Tr.tr("No body here! :/")
+-            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
++            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.onSurfaceVariant : Colours.palette.onSurfaceVariant
+             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+ 
+             onLinkActivated: link => {
+diff --git a/modules/background/Background.qml b/modules/background/Background.qml
+index 28cba79..9fa1285 100644
+--- a/modules/background/Background.qml
++++ b/modules/background/Background.qml
+@@ -74,6 +74,8 @@ Variants {
+             active: Config.background.desktopClock.enabled
+ 
+             anchors.margins: Tokens.padding.extraLargeIncreased
++            // Above the dock if that is wide enough to reach it
++            anchors.bottomMargin: Tokens.padding.extraLargeIncreased + (x < (win.width + Dock.bar.width) / 2 + 40 && x + width > (win.width - Dock.bar.width) / 2 - 40 ? Dock.bar.height : 0)
+             anchors.leftMargin: Tokens.padding.extraLargeIncreased + Tokens.sizes.bar.innerWidth + Math.max(Tokens.padding.small, Config.border.thickness)
+ 
+             state: Config.background.desktopClock.position
+diff --git a/modules/background/DesktopClock.qml b/modules/background/DesktopClock.qml
+index 02cf9e6..e271d07 100644
+--- a/modules/background/DesktopClock.qml
++++ b/modules/background/DesktopClock.qml
+@@ -3,9 +3,12 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import QtQuick.Effects
+ import QtQuick.Layouts
++import Quickshell
+ import Caelestia.Config
+ import Caelestia.I18n
++import Caelestia.Multimedia
+ import Caelestia.Scheme
++import Caelestia.Services
+ import Caelestia.State
+ import qs.components
+ import qs.services
+@@ -21,10 +24,66 @@ Item {
+     readonly property bool bgEnabled: Config.background.desktopClock.background.enabled
+     readonly property bool blurEnabled: bgEnabled && Config.background.desktopClock.background.blur && !RuntimeState.gameMode
+     readonly property bool invertColors: Config.background.desktopClock.invertColors
+-    readonly property bool useLightSet: Colours.mode === ColoursImpl.Light ? !invertColors : invertColors
+-    readonly property color safePrimary: useLightSet ? Colours.palette.primaryContainer : Colours.palette.primary
+-    readonly property color safeSecondary: useLightSet ? Colours.palette.secondaryContainer : Colours.palette.secondary
+-    readonly property color safeTertiary: useLightSet ? Colours.palette.tertiaryContainer : Colours.palette.tertiary
++    readonly property bool light: Colours.mode === ColoursImpl.Light
++    // Dark text on a bright part of the wallpaper, and bright text elsewhere
++    property int shot
++    readonly property string tag: Math.random().toString(36).slice(2)
++    property string sample
++    readonly property bool onBright: (bgEnabled ? light : analyser.luminance > 0.5) !== invertColors
++    readonly property bool useContainers: light !== onBright
++    readonly property color safePrimary: useContainers ? Colours.palette.primaryContainer : Colours.palette.primary
++    readonly property color safeSecondary: useContainers ? Colours.palette.secondaryContainer : Colours.palette.secondary
++    readonly property color safeTertiary: useContainers ? Colours.palette.secondaryContainer : Colours.palette.tertiary
++
++    function look(): void {
++        if (bgEnabled || width < 1 || height < 1)
++            return;
++        behind.scheduleUpdate();
++        behind.grabToImage(result => {
++            const file = `${Quickshell.env("XDG_RUNTIME_DIR")}/caelestia-behind-clock-${Quickshell.processId}-${tag}-${shot = (shot + 1) % 2}.png`;
++            if (result.saveToFile(file))
++                sample = file;
++        }, Qt.size(64, 32));
++    }
++
++    onAbsXChanged: settled.restart()
++    onAbsYChanged: settled.restart()
++    onWidthChanged: settled.restart()
++
++    VisualAnalyser {
++        id: analyser
++
++        source: root.sample
++    }
++
++    ShaderEffectSource {
++        id: behind
++
++        width: root.width
++        height: root.height
++        z: -1
++        opacity: 0
++        live: false
++        sourceItem: root.wallpaper
++        sourceRect: Qt.rect(root.absX, root.absY, root.width, root.height)
++    }
++
++    // Long enough for a new wallpaper to fade in
++    Timer {
++        id: settled
++
++        running: true
++        interval: 2000
++        onTriggered: root.look()
++    }
++
++    Connections {
++        function onCurrentChanged(): void {
++            settled.restart();
++        }
++
++        target: Wallpapers
++    }
+ 
+     implicitWidth: layout.implicitWidth + (Tokens.padding.large * 4 * root.clockScale)
+     implicitHeight: layout.implicitHeight + (Tokens.padding.extraLargeIncreased * root.clockScale)
+@@ -37,7 +96,7 @@ Item {
+         layer.enabled: Config.background.desktopClock.shadow.enabled
+         layer.effect: MultiEffect {
+             shadowEnabled: true
+-            shadowColor: "black"
++            shadowColor: root.onBright ? "white" : "black"
+             shadowOpacity: Config.background.desktopClock.shadow.opacity
+             shadowBlur: Config.background.desktopClock.shadow.blur
+         }
+diff --git a/modules/bar/popouts/WirelessPassword.qml b/modules/bar/popouts/WirelessPassword.qml
+index 01d3040..725c81e 100644
+--- a/modules/bar/popouts/WirelessPassword.qml
++++ b/modules/bar/popouts/WirelessPassword.qml
+@@ -205,7 +205,7 @@ ColumnLayout {
+                     }
+                     return Tr.tr("Unknown network");
+                 }
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.body.small
+             }
+ 
+@@ -378,7 +378,7 @@ ColumnLayout {
+ 
+                     anchors.centerIn: parent
+                     text: Tr.tr("Password")
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.mono.medium
+                     opacity: passwordContainer.passwordBuffer ? 0 : 1
+ 
+diff --git a/modules/dashboard/dash/Media.qml b/modules/dashboard/dash/Media.qml
+index 610b10b..74c9d4d 100644
+--- a/modules/dashboard/dash/Media.qml
++++ b/modules/dashboard/dash/Media.qml
+@@ -99,7 +99,7 @@ Item {
+         animate: true
+         horizontalAlignment: Text.AlignHCenter
+         text: (Players.active?.trackAlbum ?? Tr.tr("No media")) || Tr.tr("Unknown album")
+-        color: Colours.palette.outline
++        color: Colours.palette.onSurfaceVariant
+         font: Tokens.font.body.small
+ 
+         width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
+diff --git a/modules/dashboard/media/LyricList.qml b/modules/dashboard/media/LyricList.qml
+index dc58be1..67a58be 100644
+--- a/modules/dashboard/media/LyricList.qml
++++ b/modules/dashboard/media/LyricList.qml
+@@ -208,12 +208,12 @@ Item {
+                 Layout.alignment: Qt.AlignHCenter
+                 text: "sentiment_sad"
+                 fontStyle: Tokens.font.icon.builders.large.scale(2).build()
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+             }
+ 
+             StyledText {
+                 text: Tr.tr("No lyrics found")
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.title.medium
+             }
+         }
+@@ -260,7 +260,7 @@ Item {
+             anchors.right: lyrics.contentItem.right
+ 
+             text: modelData || ". . ."
+-            color: ListView.isCurrentItem ? Colours.palette.primary : mouse.containsMouse ? Colours.palette.onSurface : Colours.palette.outline
++            color: ListView.isCurrentItem ? Colours.palette.primary : mouse.containsMouse ? Colours.palette.onSurface : Colours.palette.onSurfaceVariant
+             font: Tokens.font.body.medium
+             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+ 
+diff --git a/modules/dashboard/performance/NetworkCard.qml b/modules/dashboard/performance/NetworkCard.qml
+index 72fe6c0..bd5bf06 100644
+--- a/modules/dashboard/performance/NetworkCard.qml
++++ b/modules/dashboard/performance/NetworkCard.qml
+@@ -96,7 +96,7 @@ StyledRect {
+                 anchors.centerIn: parent
+                 text: Tr.tr("Collecting data...")
+                 font: Tokens.font.body.small
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 visible: NetworkUsage.downloadBuffer.count < 2
+             }
+         }
+diff --git a/modules/dock/Content.qml b/modules/dock/Content.qml
+new file mode 100644
+index 0000000..d37cd17
+--- /dev/null
++++ b/modules/dock/Content.qml
+@@ -0,0 +1,176 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import QtQuick.Layouts
++import Quickshell
++import Caelestia.Config
++import Caelestia.I18n
++import Caelestia.Scheme
++import qs.components
++import qs.components.controls
++import qs.services
++import qs.modules.launcher.services
++
++Item {
++    id: root
++
++    required property ShellScreen screen
++    required property ScreenState screenState
++    required property bool hovered
++
++    property string menuApp
++    readonly property bool menuOpen: menuApp !== ""
++    readonly property real barWidth: row.implicitWidth + Tokens.padding.medium * 2
++    readonly property real barHeight: iconSize + Tokens.padding.small * 4
++    // Smaller icons once half the screen is full
++    readonly property real iconSize: Math.max(20, Math.min(Dock.settings.iconSize, screen.width / 2 / (Dock.apps.length + 1) - Tokens.padding.small * 2))
++
++    function closeMenu(): void {
++        menuApp = "";
++    }
++
++    implicitWidth: Math.max(row.implicitWidth, menuOpen ? menu.implicitWidth : 0) + Tokens.padding.medium * 2
++    implicitHeight: barHeight + (menuOpen ? menu.implicitHeight + Tokens.padding.medium : 0)
++
++    onHoveredChanged: {
++        if (hovered)
++            menuCloser.stop();
++        else
++            menuCloser.restart();
++    }
++
++    Behavior on implicitWidth {
++        Anim {}
++    }
++
++    Behavior on implicitHeight {
++        Anim {}
++    }
++
++    Timer {
++        id: menuCloser
++
++        interval: 600
++        onTriggered: root.closeMenu()
++    }
++
++    RowLayout {
++        id: menu
++
++        readonly property var windows: root.menuOpen ? Dock.windowsOf(root.menuApp) : []
++        readonly property DesktopEntry entry: root.menuOpen ? Dock.entryFor(root.menuApp) : null
++        readonly property bool pinned: Dock.isPinned(root.menuApp)
++
++        anchors.top: parent.top
++        anchors.topMargin: Tokens.padding.medium
++        anchors.horizontalCenter: parent.horizontalCenter
++        visible: root.menuOpen
++        spacing: Tokens.spacing.small
++
++        StyledText {
++            Layout.leftMargin: Tokens.padding.small
++            Layout.rightMargin: Tokens.padding.small
++            Layout.maximumWidth: 200
++            text: Dock.nameOf(root.menuApp)
++            font: Tokens.font.body.medium
++            elide: Text.ElideRight
++        }
++
++        IconTextButton {
++            visible: menu.entry
++            icon: "add"
++            text: menu.windows.length ? Tr.tr("New window") : Tr.tr("Open")
++            type: TextButton.Tonal
++            onClicked: {
++                Apps.launch(menu.entry);
++                root.closeMenu();
++            }
++        }
++
++        IconButton {
++            visible: menu.pinned
++            icon: "chevron_left"
++            type: IconButton.Text
++            disabled: Dock.pinned[0] === root.menuApp
++            onClicked: Dock.movePinned(root.menuApp, -1)
++        }
++
++        IconTextButton {
++            visible: menu.entry
++            icon: menu.pinned ? "keep_off" : "keep"
++            text: menu.pinned ? Tr.tr("Unpin") : Tr.tr("Pin")
++            type: TextButton.Tonal
++            onClicked: {
++                Dock.setPinned(root.menuApp, !menu.pinned);
++                root.closeMenu();
++            }
++        }
++
++        IconButton {
++            visible: menu.pinned
++            icon: "chevron_right"
++            type: IconButton.Text
++            disabled: Dock.pinned[Dock.pinned.length - 1] === root.menuApp
++            onClicked: Dock.movePinned(root.menuApp, 1)
++        }
++
++        IconTextButton {
++            visible: menu.windows.length > 0
++            icon: "close"
++            text: menu.windows.length > 1 ? Tr.tr("Close all") : Tr.tr("Close")
++            type: TextButton.Tonal
++            onClicked: {
++                menu.windows.forEach(w => Dock.close(w));
++                root.closeMenu();
++            }
++        }
++    }
++
++    Row {
++        id: row
++
++        anchors.bottom: parent.bottom
++        anchors.horizontalCenter: parent.horizontalCenter
++        height: root.barHeight
++
++        Repeater {
++            model: ScriptModel {
++                values: Dock.apps
++            }
++
++            DockItem {
++                required property string modelData
++
++                app: modelData
++                iconSize: root.iconSize
++                height: root.barHeight
++                labelled: !root.menuOpen
++                onMenuRequested: root.menuApp = root.menuApp === app ? "" : app
++                onUsed: root.closeMenu()
++            }
++        }
++
++        Item {
++            id: appsButton
++
++            width: root.iconSize + Tokens.padding.small * 2
++            height: root.barHeight
++
++            StateLayer {
++                anchors.fill: undefined
++                anchors.centerIn: parent
++                width: parent.width
++                height: parent.width
++                radius: Tokens.rounding.large
++                onClicked: root.screenState.launcher = true
++            }
++
++            MaterialIcon {
++                anchors.centerIn: parent
++                text: "apps"
++                color: Colours.palette.onSurfaceVariant
++                fontStyle: Tokens.font.icon.large
++            }
++        }
++    }
++}
+diff --git a/modules/dock/DockItem.qml b/modules/dock/DockItem.qml
+new file mode 100644
+index 0000000..4c82f28
+--- /dev/null
++++ b/modules/dock/DockItem.qml
+@@ -0,0 +1,152 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Quickshell
++import Quickshell.Hyprland
++import Quickshell.Widgets
++import Caelestia.Config
++import Caelestia.Scheme
++import qs.components
++import qs.services
++import qs.modules.launcher.services
++
++Item {
++    id: root
++
++    required property string app
++    required property real iconSize
++    required property bool labelled
++
++    readonly property DesktopEntry entry: DesktopEntries.applications.values.length ? Dock.entryFor(app) : null
++    readonly property list<HyprlandToplevel> windows: Dock.windowsOf(app)
++    readonly property HyprlandToplevel focused: windows.find(w => w.address === Hypr.activeToplevel?.address && !w.lastIpcObject.minimized) ?? null
++
++    signal menuRequested
++    signal used
++
++    // The latest window first. Further clicks go through the others, or minimize the only one.
++    function activate(): void {
++        if (windows.length === 0)
++            launch();
++        else if (!focused)
++            Dock.focus(windows[0]);
++        else if (windows.length > 1)
++            Dock.focus(windows[windows.length - 1]);
++        else
++            Dock.minimize(focused);
++    }
++
++    function launch(): void {
++        if (!entry)
++            return;
++        bounce.restart();
++        Apps.launch(entry);
++    }
++
++    implicitWidth: iconSize + Tokens.padding.small * 2
++
++    StateLayer {
++        id: mouse
++
++        anchors.fill: undefined
++        anchors.centerIn: parent
++        width: parent.width
++        height: parent.width
++        radius: Tokens.rounding.large
++        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
++        onClicked: event => {
++            if (event.button === Qt.RightButton) {
++                root.menuRequested();
++                return;
++            }
++            root.used();
++            if (event.button === Qt.MiddleButton)
++                root.launch();
++            else
++                root.activate();
++        }
++    }
++
++    IconImage {
++        id: icon
++
++        anchors.centerIn: parent
++        asynchronous: true
++        source: Quickshell.iconPath(Dock.iconOf(root.app), "application-x-executable")
++        implicitSize: root.iconSize
++        scale: mouse.pressed ? 0.9 : 1
++
++        Behavior on scale {
++            Anim {
++                type: Anim.FastSpatial
++            }
++        }
++
++        SequentialAnimation on anchors.verticalCenterOffset {
++            id: bounce
++
++            running: false
++            loops: 2
++
++            Anim {
++                to: -root.iconSize / 4
++                type: Anim.StandardSmall
++            }
++            Anim {
++                to: 0
++                type: Anim.StandardSmall
++            }
++        }
++    }
++
++    // One dot for each window, and a bar for the one in use
++    Row {
++        anchors.horizontalCenter: parent.horizontalCenter
++        anchors.bottom: parent.bottom
++        anchors.bottomMargin: Tokens.padding.extraSmall
++        spacing: 3
++
++        Repeater {
++            model: Math.min(3, root.windows.length)
++
++            StyledRect {
++                required property int index
++
++                implicitWidth: root.focused && index === 0 ? 14 : 5
++                implicitHeight: 5
++                radius: 3
++                color: root.focused ? Colours.palette.primary : Colours.palette.onSurfaceVariant
++
++                Behavior on implicitWidth {
++                    Anim {}
++                }
++            }
++        }
++    }
++
++    StyledRect {
++        anchors.horizontalCenter: parent.horizontalCenter
++        anchors.bottom: parent.top
++        anchors.bottomMargin: Tokens.padding.small
++        implicitWidth: label.implicitWidth + Tokens.padding.medium * 2
++        implicitHeight: label.implicitHeight + Tokens.padding.extraSmall * 2
++        radius: Tokens.rounding.small
++        color: Colours.palette.inverseSurface
++        opacity: mouse.containsMouse && root.labelled ? 1 : 0
++
++        StyledText {
++            id: label
++
++            anchors.centerIn: parent
++            text: Dock.nameOf(root.app)
++            color: Colours.palette.inverseOnSurface
++            font: Tokens.font.label.medium
++        }
++
++        Behavior on opacity {
++            Anim {
++                type: Anim.DefaultEffects
++            }
++        }
++    }
++}
+diff --git a/modules/dock/Wrapper.qml b/modules/dock/Wrapper.qml
+new file mode 100644
+index 0000000..d82a7ae
+--- /dev/null
++++ b/modules/dock/Wrapper.qml
+@@ -0,0 +1,73 @@
++import QtQuick
++import Quickshell
++import Quickshell.Hyprland
++import Caelestia.Config
++import qs.components
++import qs.services
++
++Item {
++    id: root
++
++    required property ShellScreen screen
++    required property ScreenState screenState
++    required property bool fullscreen
++
++    property bool hovered
++    readonly property HyprlandMonitor monitor: Hypr.monitorFor(screen)
++    readonly property bool covered: {
++        const ws = Hypr.specialWorkspaceFor(monitor) ?? monitor?.activeWorkspace;
++        const top = screen.y + screen.height - height - Config.border.thickness;
++        const left = screen.x + (screen.width - width) / 2;
++        return Hypr.toplevels.values.some(t => {
++            const w = t.lastIpcObject;
++            if (!w.at || w.minimized || (t.workspace !== ws && t.workspace !== monitor?.activeWorkspace))
++                return false;
++            return w.at[1] + w.size[1] > top && w.at[1] < screen.y + screen.height && w.at[0] < left + width && w.at[0] + w.size[0] > left;
++        });
++    }
++    readonly property bool shouldBeActive: {
++        if (!Dock.enabled || fullscreen || screenState.launcher || screenState.session)
++            return false;
++        return hovered || content.menuOpen || Dock.always || (Dock.settings.show === "free" && !covered);
++    }
++
++    property real offsetScale: shouldBeActive ? 0 : 1
++
++    onShouldBeActiveChanged: {
++        if (!shouldBeActive)
++            content.closeMenu();
++    }
++
++    visible: offsetScale < 1
++    enabled: shouldBeActive
++    anchors.bottomMargin: (-height - 5) * offsetScale
++    implicitWidth: content.implicitWidth
++    implicitHeight: content.implicitHeight
++    opacity: 1 - offsetScale
++
++    Binding {
++        target: Dock
++        property: "reserved"
++        value: Dock.always ? content.barHeight : 0
++    }
++
++    Binding {
++        target: Dock
++        property: "bar"
++        value: Dock.enabled && Dock.settings.show !== "hover" ? Qt.size(content.barWidth, content.barHeight) : Qt.size(0, 0)
++    }
++
++    Behavior on offsetScale {
++        Anim {}
++    }
++
++    Content {
++        id: content
++
++        anchors.bottom: parent.bottom
++        anchors.horizontalCenter: parent.horizontalCenter
++        screen: root.screen
++        screenState: root.screenState
++        hovered: root.hovered
++    }
++}
+diff --git a/modules/drawers/ContentWindow.qml b/modules/drawers/ContentWindow.qml
+index 27a6ac3..4af573d 100644
+--- a/modules/drawers/ContentWindow.qml
++++ b/modules/drawers/ContentWindow.qml
+@@ -195,6 +195,9 @@ StyledWindow {
+             launcher.transform: Matrix4x4 {
+                 matrix: blobs.launcher.deformMatrix
+             }
++            dock.transform: Matrix4x4 {
++                matrix: blobs.dock.deformMatrix
++            }
+             session.transform: Matrix4x4 {
+                 matrix: blobs.session.deformMatrix
+             }
+diff --git a/modules/drawers/Exclusions.qml b/modules/drawers/Exclusions.qml
+index 80496dd..58ba8b9 100644
+--- a/modules/drawers/Exclusions.qml
++++ b/modules/drawers/Exclusions.qml
+@@ -4,6 +4,7 @@ import QtQuick
+ import Quickshell
+ import Caelestia.Config
+ import qs.components.containers
++import qs.services
+ import qs.modules.bar as Bar
+ 
+ Scope {
+@@ -27,6 +28,7 @@ Scope {
+ 
+     ExclusionZone {
+         anchors.bottom: true
++        exclusiveZone: contentItem.Config.border.thickness + Dock.reserved
+     }
+ 
+     component ExclusionZone: StyledWindow {
+diff --git a/modules/drawers/Interactions.qml b/modules/drawers/Interactions.qml
+index 0636ba8..0149097 100644
+--- a/modules/drawers/Interactions.qml
++++ b/modules/drawers/Interactions.qml
+@@ -67,6 +67,8 @@ CustomMouseArea {
+     onPressed: event => dragStart = Qt.point(event.x, event.y)
+     onContainsMouseChanged: {
+         if (!containsMouse) {
++            root.panels.dock.hovered = false;
++
+             // Only hide if not activated by shortcut
+             if (!osdShortcutActive) {
+                 screenState.osd = false;
+@@ -101,6 +103,8 @@ CustomMouseArea {
+         const dragX = x - dragStart.x;
+         const dragY = y - dragStart.y;
+ 
++        panels.dock.hovered = !fullscreen && (panels.dock.hovered || !pressed) && inBottomPanel(panels.dock, x, y);
++
+         if (fullscreen) {
+             root.panels.osd.hovered = inRightPanel(panels.osdWrapper, x, y);
+             return;
+diff --git a/modules/drawers/PanelBlobs.qml b/modules/drawers/PanelBlobs.qml
+index b109f09..b18381b 100644
+--- a/modules/drawers/PanelBlobs.qml
++++ b/modules/drawers/PanelBlobs.qml
+@@ -20,6 +20,7 @@ Item {
+ 
+     readonly property alias dashboard: dashBg
+     readonly property alias launcher: launcherBg
++    readonly property alias dock: dockBg
+     readonly property alias session: sessionBg
+     readonly property alias sidebar: sidebarBg
+     readonly property alias osd: osdBg
+@@ -52,6 +53,13 @@ Item {
+         deformAmount: 0.1
+     }
+ 
++    PanelBg {
++        id: dockBg
++
++        panel: root.panels.dock
++        deformAmount: 0.1
++    }
++
+     PanelBg {
+         id: launcherBg
+ 
+diff --git a/modules/drawers/Panels.qml b/modules/drawers/Panels.qml
+index 214e6d5..8c7d267 100644
+--- a/modules/drawers/Panels.qml
++++ b/modules/drawers/Panels.qml
+@@ -4,6 +4,7 @@ import Caelestia.Config
+ import qs.components
+ import qs.modules.bar as Bar
+ import qs.modules.dashboard as Dashboard
++import qs.modules.dock as Dock
+ import qs.modules.launcher as Launcher
+ import qs.modules.notifications as Notifications
+ import qs.modules.osd as Osd
+@@ -29,6 +30,7 @@ Item {
+     readonly property alias sessionWrapper: sessionWrapper
+     readonly property alias launcher: launcher
+     readonly property alias dashboard: dashboard
++    readonly property alias dock: dock
+     readonly property alias popouts: popoutsWrapper.content
+     readonly property alias popoutsWrapper: popoutsWrapper
+     readonly property alias utilities: utilities
+@@ -98,6 +100,17 @@ Item {
+         }
+     }
+ 
++    Dock.Wrapper {
++        id: dock
++
++        screen: root.screen
++        screenState: root.screenState
++        fullscreen: root.fullscreen
++
++        anchors.horizontalCenter: parent.horizontalCenter
++        anchors.bottom: parent.bottom
++    }
++
+     Launcher.Wrapper {
+         id: launcher
+ 
+diff --git a/modules/drawers/Regions.qml b/modules/drawers/Regions.qml
+index 47ad068..2a7a6fd 100644
+--- a/modules/drawers/Regions.qml
++++ b/modules/drawers/Regions.qml
+@@ -27,6 +27,12 @@ Region {
+         height: panel.height * (1 - root.panels.dashboard.offsetScale) + root.borderThickness
+     }
+ 
++    R {
++        panel: root.panels.dock
++        y: root.win.height - height
++        height: panel.height * (1 - root.panels.dock.offsetScale) + root.borderThickness
++    }
++
+     R {
+         panel: root.panels.launcher
+         y: root.win.height - height
+diff --git a/modules/launcher/items/ActionItem.qml b/modules/launcher/items/ActionItem.qml
+index e5200e3..0992bab 100644
+--- a/modules/launcher/items/ActionItem.qml
++++ b/modules/launcher/items/ActionItem.qml
+@@ -54,7 +54,7 @@ Item {
+ 
+                 text: root.modelData?.desc ?? ""
+                 font: Tokens.font.body.small
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+ 
+                 elide: Text.ElideRight
+                 width: root.width - icon.width - Tokens.rounding.extraLargeIncreased
+diff --git a/modules/launcher/items/AppItem.qml b/modules/launcher/items/AppItem.qml
+index 2046fc2..007f161 100644
+--- a/modules/launcher/items/AppItem.qml
++++ b/modules/launcher/items/AppItem.qml
+@@ -62,7 +62,7 @@ Item {
+ 
+                 text: (root.modelData?.comment || root.modelData?.genericName || root.modelData?.name) ?? ""
+                 font: Tokens.font.body.small
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+ 
+                 elide: Text.ElideRight
+                 width: root.width - icon.width - favouriteIcon.width - Tokens.rounding.extraLargeIncreased
+diff --git a/modules/launcher/items/SchemeItem.qml b/modules/launcher/items/SchemeItem.qml
+index b6cf310..acf5443 100644
+--- a/modules/launcher/items/SchemeItem.qml
++++ b/modules/launcher/items/SchemeItem.qml
+@@ -83,7 +83,7 @@ Item {
+             StyledText {
+                 text: root.modelData?.name ?? ""
+                 font: Tokens.font.body.small
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+ 
+                 elide: Text.ElideRight
+                 anchors.left: parent.left
+diff --git a/modules/lock/NotifDock.qml b/modules/lock/NotifDock.qml
+index b920ec2..ab8ae9d 100644
+--- a/modules/lock/NotifDock.qml
++++ b/modules/lock/NotifDock.qml
+@@ -27,7 +27,7 @@ ColumnLayout {
+     StyledText {
+         Layout.fillWidth: true
+         text: Notifs.list.length > 0 ? Tr.trN("%n notification", "%n notifications", Notifs.list.length) : Tr.tr("Notifications")
+-        color: Colours.palette.outline
++        color: Colours.palette.onSurfaceVariant
+         font: Tokens.font.mono.builders.small.weight(Font.Medium).build()
+         elide: Text.ElideRight
+     }
+diff --git a/modules/lock/center/InputField.qml b/modules/lock/center/InputField.qml
+index f6ef294..36fddbd 100644
+--- a/modules/lock/center/InputField.qml
++++ b/modules/lock/center/InputField.qml
+@@ -69,7 +69,7 @@ Item {
+         text: nonAnimPlaceholder.text
+ 
+         animate: true
+-        color: root.pam.passwd.active ? Colours.palette.secondary : Colours.palette.outline
++        color: root.pam.passwd.active ? Colours.palette.secondary : Colours.palette.onSurfaceVariant
+         font: Tokens.font.body.builders.medium.scale(root.centerScale).width(110).build()
+ 
+         opacity: root.buffer ? 0 : 1
+diff --git a/modules/nexus/NexusState.qml b/modules/nexus/NexusState.qml
+index 717188c..8dc8b94 100644
+--- a/modules/nexus/NexusState.qml
++++ b/modules/nexus/NexusState.qml
+@@ -20,6 +20,7 @@ QtObject {
+     property bool networkDetailsFromSaved
+ 
+     signal close
++    signal moveWindow
+     signal subPageOpened(idx: int)
+     signal subPageClosed
+     signal pageReloaded
+diff --git a/modules/nexus/PageCompRegistry.qml b/modules/nexus/PageCompRegistry.qml
+index 45389ad..ed35d18 100644
+--- a/modules/nexus/PageCompRegistry.qml
++++ b/modules/nexus/PageCompRegistry.qml
+@@ -161,6 +161,10 @@ QtObject {
+                 Component {
+                     BarClock {}
+                 }
++
++                Component {
++                    DockPanel {}
++                }
+             }
+         },
+         Component {
+diff --git a/modules/nexus/SearchIndex.qml b/modules/nexus/SearchIndex.qml
+index 1e45fbc..ac204f1 100644
+--- a/modules/nexus/SearchIndex.qml
++++ b/modules/nexus/SearchIndex.qml
+@@ -125,6 +125,10 @@ QtObject {
+         { label: Tr.tr("Show date"), description: Tr.tr("Clock"), page: 7, stack: [2, 11] },
+         { label: Tr.tr("Show icon"), description: Tr.tr("Clock"), page: 7, stack: [2, 11] },
+         { label: Tr.tr("Show seconds"), description: Tr.tr("Clock"), page: 7, stack: [2, 11] },
++        { label: Tr.tr("Dock"), description: "", page: 7, stack: [12] },
++        { label: Tr.trCtx("Enabled", "toggle label"), description: Tr.tr("Show pinned and open apps at the bottom of the screen"), page: 7, stack: [12] },
++        { label: Tr.tr("Show the dock"), description: Tr.tr("It always appears when the cursor reaches the bottom edge"), page: 7, stack: [12] },
++        { label: Tr.tr("Icon size"), description: Tr.tr("Icons get smaller when there are many"), page: 7, stack: [12] },
+         { label: Tr.trCtx("Terminal", "default app category"), description: Tr.tr("Apps"), page: 8, stack: [] },
+         { label: Tr.trCtx("Audio", "default app category"), description: Tr.tr("Apps"), page: 8, stack: [] },
+         { label: Tr.trCtx("Media playback", "default app category"), description: Tr.tr("Apps"), page: 8, stack: [] },
+diff --git a/modules/nexus/WindowFactory.qml b/modules/nexus/WindowFactory.qml
+index 98c7b0b..49f94a5 100644
+--- a/modules/nexus/WindowFactory.qml
++++ b/modules/nexus/WindowFactory.qml
+@@ -25,7 +25,7 @@ Singleton {
+         FloatingWindow {
+             id: win
+ 
+-            color: Colours.tPalette.surface
++            color: "transparent"
+             surfaceFormat.opaque: false
+ 
+             onVisibleChanged: {
+@@ -44,17 +44,28 @@ Singleton {
+ 
+             title: Tr.tr("Nexus — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx].label)
+ 
+-            Nexus {
+-                id: nexus
+-
++            ClipRect {
+                 anchors.fill: parent
+-                nState.screen: win.screen
+-                nState.isWindow: true
+-                onClose: win.destroy()
+-            }
++                radius: win.maximized ? 0 : Tokens.rounding.large
++
++                StyledRect {
++                    anchors.fill: parent
++                    color: Colours.tPalette.surface
++                }
++
++                WindowFrame {
++                    win: win
++                }
++
++                Nexus {
++                    id: nexus
+ 
+-            Behavior on color {
+-                CAnim {}
++                    anchors.fill: parent
++                    nState.screen: win.screen
++                    nState.isWindow: true
++                    nState.onMoveWindow: win.startSystemMove()
++                    onClose: win.destroy()
++                }
+             }
+         }
+     }
+diff --git a/modules/nexus/common/DialogRowButton.qml b/modules/nexus/common/DialogRowButton.qml
+index 082dc71..9f6425c 100644
+--- a/modules/nexus/common/DialogRowButton.qml
++++ b/modules/nexus/common/DialogRowButton.qml
+@@ -191,7 +191,7 @@ Item {
+                         active: root.separateContent
+                         sourceComponent: StyledRect {
+                             implicitHeight: 1
+-                            color: Colours.palette.outline
++                            color: Colours.palette.onSurfaceVariant
+                         }
+                     }
+ 
+@@ -209,7 +209,7 @@ Item {
+                         active: root.separateContent
+                         sourceComponent: StyledRect {
+                             implicitHeight: 1
+-                            color: Colours.palette.outline
++                            color: Colours.palette.onSurfaceVariant
+                         }
+                     }
+ 
+diff --git a/modules/nexus/common/EthernetSection.qml b/modules/nexus/common/EthernetSection.qml
+index d03fc9f..26dbcf9 100644
+--- a/modules/nexus/common/EthernetSection.qml
++++ b/modules/nexus/common/EthernetSection.qml
+@@ -63,7 +63,7 @@ ColumnLayout {
+                 StyledText {
+                     Layout.alignment: Qt.AlignRight
+                     text: Nmcli.activeEthernet ? Tr.trCtx("Connected", "ethernet link state") : Tr.trCtx("Not connected", "ethernet link state")
+-                    color: Nmcli.activeEthernet ? Colours.palette.primary : Colours.palette.outline
++                    color: Nmcli.activeEthernet ? Colours.palette.primary : Colours.palette.onSurfaceVariant
+                     font: Tokens.font.label.small
+                 }
+ 
+@@ -72,7 +72,7 @@ ColumnLayout {
+                     visible: Nmcli.activeEthernet && Nmcli.ethernetDataUsage.length > 0
+                     // TRANSLATORS: %1 = data transferred, already formatted with a unit
+                     text: Tr.tr("Data usage: %1").arg(Nmcli.ethernetDataUsage)
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.label.small
+                 }
+             }
+@@ -251,7 +251,7 @@ ColumnLayout {
+         StyledText {
+             Layout.alignment: Qt.AlignRight
+             text: ethDetail.value
+-            color: Colours.palette.outline
++            color: Colours.palette.onSurfaceVariant
+             font: Tokens.font.label.small
+             elide: Text.ElideRight
+             horizontalAlignment: Text.AlignRight
+diff --git a/modules/nexus/common/InfoRow.qml b/modules/nexus/common/InfoRow.qml
+index 38e6933..3a0906d 100644
+--- a/modules/nexus/common/InfoRow.qml
++++ b/modules/nexus/common/InfoRow.qml
+@@ -61,7 +61,7 @@ ConnectedRect {
+                 Layout.fillWidth: true
+                 visible: root.subtext
+                 text: root.subtext
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.label.small
+                 elide: Text.ElideRight
+             }
+diff --git a/modules/nexus/common/ItemList.qml b/modules/nexus/common/ItemList.qml
+index 72fdefa..f0ba0fe 100644
+--- a/modules/nexus/common/ItemList.qml
++++ b/modules/nexus/common/ItemList.qml
+@@ -40,7 +40,7 @@ ConnectedRect {
+             MaterialIcon {
+                 Layout.alignment: Qt.AlignHCenter
+                 text: root.placeholderIcon
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 fontStyle: Tokens.font.icon.large
+                 animate: true
+             }
+@@ -48,7 +48,7 @@ ConnectedRect {
+             StyledText {
+                 Layout.alignment: Qt.AlignHCenter
+                 text: root.placeholderText
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.body.large
+                 animate: true
+             }
+diff --git a/modules/nexus/common/NetworkList.qml b/modules/nexus/common/NetworkList.qml
+index cf824aa..679c71f 100644
+--- a/modules/nexus/common/NetworkList.qml
++++ b/modules/nexus/common/NetworkList.qml
+@@ -140,7 +140,7 @@ ItemList {
+                             return Tr.trCtx("Security: %1 • %2", "network security and status").arg(net.security).arg(status);
+                         return Tr.trCtx("Security: %1", "network security").arg(net.security);
+                     }
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.label.small
+                     elide: Text.ElideRight
+                 }
+diff --git a/modules/nexus/common/PageBase.qml b/modules/nexus/common/PageBase.qml
+index 7515fb6..d6412b0 100644
+--- a/modules/nexus/common/PageBase.qml
++++ b/modules/nexus/common/PageBase.qml
+@@ -24,10 +24,16 @@ ColumnLayout {
+ 
+     MouseArea { // Prevent clicks from reaching flickable
+         z: 1
++        Layout.fillWidth: true
++        Layout.rightMargin: root.nState.isWindow ? Tokens.padding.extraLargeIncreased : 0 // For the close button
+         implicitWidth: header.implicitWidth
+         implicitHeight: header.implicitHeight - Layout.bottomMargin
+         Layout.bottomMargin: -flickable.topMargin // Extra height to block clicks on flickable top margin
+         onClicked: focus = true
++        onPositionChanged: event => {
++            if (pressed && root.nState.isWindow)
++                root.nState.moveWindow();
++        }
+ 
+         RowLayout {
+             id: header
+diff --git a/modules/nexus/common/PopupRow.qml b/modules/nexus/common/PopupRow.qml
+index 2d98ddd..a7af577 100644
+--- a/modules/nexus/common/PopupRow.qml
++++ b/modules/nexus/common/PopupRow.qml
+@@ -61,7 +61,7 @@ ConnectedRect {
+ 
+                 Layout.fillWidth: true
+                 visible: text
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.label.small
+                 elide: Text.ElideRight
+                 animate: true
+diff --git a/modules/nexus/common/RowButton.qml b/modules/nexus/common/RowButton.qml
+index e716ab9..fc510e9 100644
+--- a/modules/nexus/common/RowButton.qml
++++ b/modules/nexus/common/RowButton.qml
+@@ -76,7 +76,7 @@ ConnectedRect {
+                 anchors.right: parent.right
+ 
+                 visible: text
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.label.small
+                 elide: Text.ElideRight
+             }
+diff --git a/modules/nexus/common/SelectRow.qml b/modules/nexus/common/SelectRow.qml
+index 1b11145..f79821a 100644
+--- a/modules/nexus/common/SelectRow.qml
++++ b/modules/nexus/common/SelectRow.qml
+@@ -49,7 +49,7 @@ ConnectedRect {
+                 Layout.fillWidth: true
+                 visible: root.subtext
+                 text: root.subtext
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.label.small
+                 elide: Text.ElideRight
+             }
+diff --git a/modules/nexus/common/SliderRow.qml b/modules/nexus/common/SliderRow.qml
+index aa7b225..2d2a5b6 100644
+--- a/modules/nexus/common/SliderRow.qml
++++ b/modules/nexus/common/SliderRow.qml
+@@ -55,7 +55,7 @@ ConnectedRect {
+                 StyledText {
+                     id: valueLabel
+ 
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.body.small
+                 }
+             }
+diff --git a/modules/nexus/common/StepperRow.qml b/modules/nexus/common/StepperRow.qml
+index 5f1d8d1..0f824ee 100644
+--- a/modules/nexus/common/StepperRow.qml
++++ b/modules/nexus/common/StepperRow.qml
+@@ -48,7 +48,7 @@ ConnectedRect {
+                 Layout.fillWidth: true
+                 visible: root.subtext
+                 text: root.subtext
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.label.small
+                 elide: Text.ElideRight
+             }
+diff --git a/modules/nexus/common/TextFieldRow.qml b/modules/nexus/common/TextFieldRow.qml
+index 3b434e3..7557bda 100644
+--- a/modules/nexus/common/TextFieldRow.qml
++++ b/modules/nexus/common/TextFieldRow.qml
+@@ -63,7 +63,7 @@ ConnectedRect {
+                 Layout.fillWidth: true
+                 visible: root.subtext
+                 text: input.isError && root.errorText ? root.errorText : root.subtext
+-                color: input.isError && root.errorText ? Colours.palette.error : Colours.palette.outline
++                color: input.isError && root.errorText ? Colours.palette.error : Colours.palette.onSurfaceVariant
+                 font: Tokens.font.label.small
+                 elide: Text.ElideRight
+                 animate: root.errorText
+diff --git a/modules/nexus/common/ToggleRow.qml b/modules/nexus/common/ToggleRow.qml
+index 6703b9c..d33a906 100644
+--- a/modules/nexus/common/ToggleRow.qml
++++ b/modules/nexus/common/ToggleRow.qml
+@@ -74,7 +74,7 @@ StyledSwitch {
+ 
+                 visible: root.subtext
+                 text: root.subtext
+-                color: Colours.palette.outline
++                color: Colours.palette.onSurfaceVariant
+                 font: Tokens.font.label.small
+                 elide: Text.ElideRight
+             }
+diff --git a/modules/nexus/pages/AppsPage.qml b/modules/nexus/pages/AppsPage.qml
+index dbd199e..965336f 100644
+--- a/modules/nexus/pages/AppsPage.qml
++++ b/modules/nexus/pages/AppsPage.qml
+@@ -154,7 +154,7 @@ PageBase {
+                                 Layout.fillWidth: true
+                                 visible: text
+                                 text: (appItem.modelData.comment || appItem.modelData.genericName) ?? ""
+-                                color: Colours.palette.outline
++                                color: Colours.palette.onSurfaceVariant
+                                 font: Tokens.font.label.small
+                                 elide: Text.ElideRight
+                             }
+diff --git a/modules/nexus/pages/BluetoothPage.qml b/modules/nexus/pages/BluetoothPage.qml
+index 2255e46..4847f27 100644
+--- a/modules/nexus/pages/BluetoothPage.qml
++++ b/modules/nexus/pages/BluetoothPage.qml
+@@ -138,7 +138,7 @@ PageBase {
+                                     return Tr.trCtx("Connected • %1", "bluetooth device state with battery").arg(Strings.percentOne(m.battery));
+                                 return Tr.trCtx("Connected", "bluetooth device state");
+                             }
+-                            color: Colours.palette.outline
++                            color: Colours.palette.onSurfaceVariant
+                             font: Tokens.font.label.small
+                             elide: Text.ElideRight
+                             animate: true
+diff --git a/modules/nexus/pages/NetworkPage.qml b/modules/nexus/pages/NetworkPage.qml
+index 7e014c0..577b7ff 100644
+--- a/modules/nexus/pages/NetworkPage.qml
++++ b/modules/nexus/pages/NetworkPage.qml
+@@ -284,7 +284,7 @@ PageBase {
+                                 StyledText {
+                                     Layout.alignment: Qt.AlignRight
+                                     text: provider.modelData.interface
+-                                    color: Colours.palette.outline
++                                    color: Colours.palette.onSurfaceVariant
+                                     font: Tokens.font.label.small
+                                     elide: Text.ElideRight
+                                     horizontalAlignment: Text.AlignRight
+@@ -317,7 +317,7 @@ PageBase {
+ 
+                                     StyledText {
+                                         text: Tr.tr("%1 ms").arg(VPN.pingMs)
+-                                        color: Colours.palette.outline
++                                        color: Colours.palette.onSurfaceVariant
+                                         font: Tokens.font.label.small
+                                         elide: Text.ElideRight
+                                         horizontalAlignment: Text.AlignRight
+diff --git a/modules/nexus/pages/PanelsPage.qml b/modules/nexus/pages/PanelsPage.qml
+index 29834d1..e0044d1 100644
+--- a/modules/nexus/pages/PanelsPage.qml
++++ b/modules/nexus/pages/PanelsPage.qml
+@@ -1,6 +1,7 @@
+ import QtQuick.Layouts
+ import Caelestia.Config
+ import Caelestia.I18n
++import qs.services
+ import qs.modules.nexus.common
+ 
+ PageBase {
+@@ -36,6 +37,13 @@ PageBase {
+             onClicked: root.nState.openSubPage(3)
+         }
+ 
++        NavRow {
++            icon: "call_to_action"
++            text: Tr.tr("Dock")
++            subtext: Dock.enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status")
++            onClicked: root.nState.openSubPage(12)
++        }
++
+         NavRow {
+             icon: "dock_to_right"
+             text: Tr.tr("Sidebar")
+diff --git a/modules/nexus/pages/apps/AllApps.qml b/modules/nexus/pages/apps/AllApps.qml
+index df6a448..2b7bc1c 100644
+--- a/modules/nexus/pages/apps/AllApps.qml
++++ b/modules/nexus/pages/apps/AllApps.qml
+@@ -76,7 +76,7 @@ PageBase {
+                             Layout.fillWidth: true
+                             visible: text
+                             text: (appItem.modelData.comment || appItem.modelData.genericName) ?? ""
+-                            color: Colours.palette.outline
++                            color: Colours.palette.onSurfaceVariant
+                             font: Tokens.font.label.small
+                             elide: Text.ElideRight
+                         }
+diff --git a/modules/nexus/pages/apps/AppInfo.qml b/modules/nexus/pages/apps/AppInfo.qml
+index d77b4e0..edcf6c7 100644
+--- a/modules/nexus/pages/apps/AppInfo.qml
++++ b/modules/nexus/pages/apps/AppInfo.qml
+@@ -6,6 +6,7 @@ import Caelestia.Config
+ import Caelestia.I18n
+ import Caelestia.Scheme
+ import qs.components
++import qs.services
+ import qs.utils
+ import qs.modules.nexus.common
+ 
+@@ -67,7 +68,7 @@ PageBase {
+                     Layout.fillWidth: true
+                     visible: text
+                     text: (root.app?.comment || root.app?.genericName) ?? ""
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.body.small
+                     wrapMode: Text.WordWrap
+                 }
+@@ -104,6 +105,20 @@ PageBase {
+             }
+         }
+ 
++        // Dock
++        SectionHeader {
++            text: Tr.tr("Dock")
++        }
++
++        ToggleRow {
++            first: true
++            last: true
++            text: Tr.tr("Pin to the dock")
++            subtext: Tr.tr("Keep it there while it is closed")
++            checked: root.app && Dock.isPinned(root.app.id)
++            onToggled: Dock.setPinned(root.app.id, checked)
++        }
++
+         // Details
+         SectionHeader {
+             text: Tr.tr("Details")
+diff --git a/modules/nexus/pages/audio/AppVolumes.qml b/modules/nexus/pages/audio/AppVolumes.qml
+index e7262e7..396859a 100644
+--- a/modules/nexus/pages/audio/AppVolumes.qml
++++ b/modules/nexus/pages/audio/AppVolumes.qml
+@@ -29,7 +29,7 @@ PageBase {
+             Layout.leftMargin: Tokens.padding.small
+             Layout.bottomMargin: Tokens.spacing.medium
+             text: Tr.tr("Adjust the volume of individual apps currently playing audio.")
+-            color: Colours.palette.outline
++            color: Colours.palette.onSurfaceVariant
+             font: Tokens.font.body.small
+             wrapMode: Text.WordWrap
+         }
+diff --git a/modules/nexus/pages/bluetooth/BluetoothPairing.qml b/modules/nexus/pages/bluetooth/BluetoothPairing.qml
+index c7b3663..d7bbfd8 100644
+--- a/modules/nexus/pages/bluetooth/BluetoothPairing.qml
++++ b/modules/nexus/pages/bluetooth/BluetoothPairing.qml
+@@ -148,7 +148,7 @@ PageBase {
+                         StyledText {
+                             Layout.fillWidth: true
+                             text: newDevice.modelData?.pairing ? Tr.tr("Pairing...") : (newDevice.modelData?.address ?? "")
+-                            color: Colours.palette.outline
++                            color: Colours.palette.onSurfaceVariant
+                             font: Tokens.font.label.small
+                             elide: Text.ElideRight
+                             animate: true
+diff --git a/modules/nexus/pages/bluetooth/BtDeviceInfo.qml b/modules/nexus/pages/bluetooth/BtDeviceInfo.qml
+index 40aa3da..aa0369e 100644
+--- a/modules/nexus/pages/bluetooth/BtDeviceInfo.qml
++++ b/modules/nexus/pages/bluetooth/BtDeviceInfo.qml
+@@ -212,7 +212,7 @@ PageBase {
+ 
+                     StyledText {
+                         text: root.device?.batteryAvailable ? Strings.percentOne(root.device.battery) : Tr.trCtx("Unavailable", "bluetooth device state")
+-                        color: Colours.palette.outline
++                        color: Colours.palette.onSurfaceVariant
+                         font: Tokens.font.body.small
+                     }
+                 }
+@@ -252,7 +252,7 @@ PageBase {
+ 
+                 StyledText {
+                     text: root.device?.address ?? ""
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.body.small
+                 }
+             }
+diff --git a/modules/nexus/pages/network/SavedNetworksPage.qml b/modules/nexus/pages/network/SavedNetworksPage.qml
+index 1251d28..f645b33 100644
+--- a/modules/nexus/pages/network/SavedNetworksPage.qml
++++ b/modules/nexus/pages/network/SavedNetworksPage.qml
+@@ -101,7 +101,7 @@ PageBase {
+                                     return Tr.trCtx("Connected • %1", "network connected with security").arg(security);
+                                 return security;
+                             }
+-                            color: saved.isActive ? Colours.palette.primary : Colours.palette.outline
++                            color: saved.isActive ? Colours.palette.primary : Colours.palette.onSurfaceVariant
+                             font: Tokens.font.label.small
+                             elide: Text.ElideRight
+                         }
+diff --git a/modules/nexus/pages/panels/DockPanel.qml b/modules/nexus/pages/panels/DockPanel.qml
+new file mode 100644
+index 0000000..c92a28f
+--- /dev/null
++++ b/modules/nexus/pages/panels/DockPanel.qml
+@@ -0,0 +1,70 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick.Layouts
++import Caelestia.Config
++import Caelestia.I18n
++import qs.components.controls
++import qs.services
++import qs.modules.nexus.common
++
++PageBase {
++    id: root
++
++    title: Tr.tr("Dock")
++    isSubPage: true
++
++    ColumnLayout {
++        anchors.horizontalCenter: parent.horizontalCenter
++        anchors.top: parent.top
++        width: root.cappedWidth
++        spacing: Tokens.spacing.extraSmall / 2
++
++        ToggleRow {
++            first: true
++            text: Tr.trCtx("Enabled", "toggle label")
++            subtext: Tr.tr("Show pinned and open apps at the bottom of the screen")
++            checked: Dock.enabled
++            onToggled: Dock.save("enabled", checked)
++        }
++
++        SelectRow {
++            label: Tr.tr("Show the dock")
++            subtext: Tr.tr("It always appears when the cursor reaches the bottom edge")
++            menuItems: [free, always, hover]
++            active: menuItems.find(i => i.value === Dock.settings.show) ?? free
++            onSelected: item => Dock.save("show", item.value)
++
++            MenuItem {
++                id: free
++
++                text: Tr.tr("When no window is in the way")
++                value: "free"
++            }
++
++            MenuItem {
++                id: always
++
++                text: Tr.tr("Always")
++                value: "always"
++            }
++
++            MenuItem {
++                id: hover
++
++                text: Tr.tr("Only at the edge")
++                value: "hover"
++            }
++        }
++
++        StepperRow {
++            last: true
++            label: Tr.tr("Icon size")
++            subtext: Tr.tr("Icons get smaller when there are many")
++            value: Dock.settings.iconSize
++            from: 24
++            to: 72
++            stepSize: 4
++            onMoved: v => Dock.save("iconSize", v)
++        }
++    }
++}
+diff --git a/modules/nexus/pages/wallandstyle/WallpaperSelect.qml b/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
+index 2f63cef..1859b9f 100644
+--- a/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
++++ b/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
+@@ -169,14 +169,14 @@ PageBase {
+                     MaterialIcon {
+                         Layout.alignment: Qt.AlignHCenter
+                         text: "hide_image"
+-                        color: Colours.palette.outline
++                        color: Colours.palette.onSurfaceVariant
+                         fontStyle: Tokens.font.icon.extraLarge
+                     }
+ 
+                     StyledText {
+                         Layout.alignment: Qt.AlignHCenter
+                         text: Tr.tr("No local wallpapers found")
+-                        color: Colours.palette.outline
++                        color: Colours.palette.onSurfaceVariant
+                         font: Tokens.font.title.small
+                     }
+                 }
+diff --git a/modules/sidebar/NotifDock.qml b/modules/sidebar/NotifDock.qml
+index aa2ebcd..23bdf55 100644
+--- a/modules/sidebar/NotifDock.qml
++++ b/modules/sidebar/NotifDock.qml
+@@ -44,7 +44,7 @@ Item {
+             opacity: root.notifCount > 0 ? 1 : 0
+ 
+             text: root.notifCount
+-            color: Colours.palette.outline
++            color: Colours.palette.onSurfaceVariant
+             font: Tokens.font.label.large
+ 
+             Behavior on anchors.leftMargin {
+@@ -68,7 +68,7 @@ Item {
+ 
+             // TRANSLATORS: the count itself is rendered separately, immediately to the left
+             text: root.notifCount > 0 ? Tr.trCtxN("notification", "notifications", root.notifCount, "notification count label, number shown separately") : Tr.tr("Notifications")
+-            color: Colours.palette.outline
++            color: Colours.palette.onSurfaceVariant
+             font: Tokens.font.label.large
+             elide: Text.ElideRight
+         }
+diff --git a/modules/utilities/cards/RecordingList.qml b/modules/utilities/cards/RecordingList.qml
+index 2b09f86..01cfbf9 100644
+--- a/modules/utilities/cards/RecordingList.qml
++++ b/modules/utilities/cards/RecordingList.qml
+@@ -171,7 +171,7 @@ ColumnLayout {
+                 MaterialIcon {
+                     Layout.alignment: Qt.AlignHCenter
+                     text: "scan_delete"
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     fontStyle: Tokens.font.icon.extraLarge
+ 
+                     opacity: root.props.recordingListExpanded ? 1 : 0
+@@ -199,7 +199,7 @@ ColumnLayout {
+                     MaterialIcon {
+                         Layout.alignment: Qt.AlignHCenter
+                         text: "scan_delete"
+-                        color: Colours.palette.outline
++                        color: Colours.palette.onSurfaceVariant
+ 
+                         opacity: !root.props.recordingListExpanded ? 1 : 0
+                         scale: !root.props.recordingListExpanded ? 1 : 0
+@@ -222,7 +222,7 @@ ColumnLayout {
+ 
+                     StyledText {
+                         text: Tr.tr("No recordings found")
+-                        color: Colours.palette.outline
++                        color: Colours.palette.onSurfaceVariant
+                     }
+                 }
+             }
+diff --git a/modules/windowinfo/Preview.qml b/modules/windowinfo/Preview.qml
+index 80656fc..8974ffb 100644
+--- a/modules/windowinfo/Preview.qml
++++ b/modules/windowinfo/Preview.qml
+@@ -45,21 +45,21 @@ Item {
+                 MaterialIcon {
+                     Layout.alignment: Qt.AlignHCenter
+                     text: "web_asset_off"
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     fontStyle: Tokens.font.icon.builders.extraLarge.scale(3).build()
+                 }
+ 
+                 StyledText {
+                     Layout.alignment: Qt.AlignHCenter
+                     text: Tr.tr("No active client")
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.body.builders.large.size(28).weight(Font.Medium).build()
+                 }
+ 
+                 StyledText {
+                     Layout.alignment: Qt.AlignHCenter
+                     text: Tr.tr("Try switching to a window")
+-                    color: Colours.palette.outline
++                    color: Colours.palette.onSurfaceVariant
+                     font: Tokens.font.body.large
+                 }
+             }
+diff --git a/services/Dock.qml b/services/Dock.qml
+new file mode 100644
+index 0000000..85bc453
+--- /dev/null
++++ b/services/Dock.qml
+@@ -0,0 +1,107 @@
++pragma Singleton
++
++import QtQuick
++import Quickshell
++import Quickshell.Hyprland
++import Quickshell.Io
++import qs.services
++import qs.utils
++
++// The apps in the dock and its settings, which are in dock.json
++Singleton {
++    id: root
++
++    readonly property alias settings: adapter
++    readonly property bool enabled: adapter.enabled
++    readonly property bool always: enabled && adapter.show === "always"
++    readonly property list<string> pinned: {
++        const installed = new Set(DesktopEntries.applications.values.map(a => a.id)); // Empty at first
++        return adapter.pinned.filter(id => installed.has(id));
++    }
++    property real reserved
++    property size bar // without its menu
++
++    // Identifiers of apps: those of their desktop files, or else of their windows
++    readonly property list<string> apps: {
++        DesktopEntries.applications.values; // Windows are matched with these
++        const running = Hypr.toplevels.values.filter(t => t.lastIpcObject.class).map(t => appOf(t));
++        return [...new Set([...pinned, ...running])];
++    }
++
++    function nameOf(app: string): string {
++        return entryFor(app)?.name ?? (app === "org.quickshell" ? "Caelestia" : app);
++    }
++
++    function iconOf(app: string): string {
++        return entryFor(app)?.icon ?? (app === "org.quickshell" ? "org.gnome.Settings" : app);
++    }
++
++    function entryFor(app: string): DesktopEntry {
++        return DesktopEntries.byId(app) ?? DesktopEntries.heuristicLookup(app);
++    }
++
++    function appOf(win: HyprlandToplevel): string {
++        const name = win.lastIpcObject.class;
++        return DesktopEntries.heuristicLookup(name)?.id ?? name;
++    }
++
++    function windowsOf(app: string): list<HyprlandToplevel> {
++        return Hypr.toplevels.values.filter(t => t.lastIpcObject.class && appOf(t) === app).sort((a, b) => a.lastIpcObject.focusHistoryID - b.lastIpcObject.focusHistoryID);
++    }
++
++    function isPinned(app: string): bool {
++        return adapter.pinned.includes(app);
++    }
++
++    function setPinned(app: string, pin: bool): void {
++        adapter.pinned = pin ? [...adapter.pinned.filter(a => a !== app), app] : adapter.pinned.filter(a => a !== app);
++        file.writeAdapter();
++    }
++
++    function movePinned(app: string, by: int): void {
++        const list = [...pinned];
++        const from = list.indexOf(app);
++        const to = from + by;
++        if (from < 0 || to < 0 || to >= list.length)
++            return;
++        list.splice(to, 0, ...list.splice(from, 1));
++        adapter.pinned = list;
++        file.writeAdapter();
++    }
++
++    function save(name: string, value: var): void {
++        adapter[name] = value;
++        file.writeAdapter();
++    }
++
++    function focus(win: HyprlandToplevel): void {
++        Hypr.dispatch(`hl.dsp.focus({ window = "address:0x${win.address}" })`);
++    }
++
++    function minimize(win: HyprlandToplevel): void {
++        Hypr.dispatch(`hl.dsp.window.minimize({ window = "address:0x${win.address}" })`);
++    }
++
++    function close(win: HyprlandToplevel): void {
++        Hypr.dispatch(`hl.dsp.window.kill({ window = "address:0x${win.address}" })`);
++    }
++
++    FileView {
++        id: file
++
++        path: `${Paths.config}/dock.json`
++        printErrors: false
++        watchChanges: true
++        onFileChanged: reload()
++
++        JsonAdapter {
++            id: adapter
++
++            property bool enabled: true
++            // "free" while no window is in the way, "always", or "hover" at the edge of the screen
++            property string show: "free"
++            property int iconSize: 44
++            property list<string> pinned: ["org.gnome.Nautilus", "firefox_firefox", "firefox", "brave-browser", "google-chrome", "org.gnome.Ptyxis", "org.gnome.TextEditor", "org.gnome.Settings"]
++        }
++    }
++}

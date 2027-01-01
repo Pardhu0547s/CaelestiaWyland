@@ -132,6 +132,10 @@ fn diff(old: &Value, new: &Value) -> Vec<String> {
                 if o["floating"] != w["floating"] {
                     ev.push(format!("changefloatingmode>>{id},{}", w["floating"].as_bool().unwrap_or(false) as u8));
                 }
+                // Hyprland has no event for this. The dock hides from windows that reach it.
+                if ["x", "y", "w", "h", "minimized"].iter().any(|k| o[k] != w[k]) {
+                    ev.push(format!("gnomewindow>>{id}"));
+                }
                 if o["pinned"] != w["pinned"] {
                     ev.push(format!("pin>>{id},{}", w["pinned"].as_bool().unwrap_or(false) as u8));
                 }
@@ -243,7 +247,9 @@ fn dispatch(req: &str) -> Option<Value> {
     let window = || lua_arg(call, "window").map(|w| w.trim_start_matches("address:").trim_start_matches("0x").to_string());
     Some(match name {
         "focus" => {
-            let to = lua_arg(call, "workspace")?;
+            let Some(to) = lua_arg(call, "workspace") else {
+                return Some(json!({"t": "window", "do": "focus", "id": window()?}));
+            };
             match to.strip_prefix(SPECIAL) {
                 Some(name) => json!({"t": "special", "do": "show", "name": name}),
                 None => json!({"t": "workspace", "to": to}),
@@ -257,6 +263,7 @@ fn dispatch(req: &str) -> Option<Value> {
                                 "follow": lua_arg(call, "follow").as_deref() == Some("true")}),
         "window.float" => json!({"t": "window", "do": "float", "id": window()?}),
         "window.pin" => json!({"t": "window", "do": "pin", "id": window()?}),
+        "window.minimize" => json!({"t": "window", "do": "minimize", "id": window()?}),
         "window.kill" => json!({"t": "window", "do": "close", "id": window()?}),
         "dpms" => json!({"t": "dpms", "on": lua_arg(call, "action").as_deref() != Some("disable")}),
         _ => return None,
@@ -497,7 +504,7 @@ impl Hypr {
             .map(|w| {
                 let (ws, ws_name) = (w["ws"].to_string(), window_ws(w));
                 let full = if w["fullscreen"] == true { 2 } else { 0 };
-                json!({"address": format!("0x{}", clean(&w["id"])), "mapped": true, "hidden": false,
+                json!({"address": format!("0x{}", clean(&w["id"])), "mapped": true, "hidden": false, "minimized": w["minimized"] == true,
                     "at": [w["x"], w["y"]], "size": [w["w"], w["h"]],
                     "workspace": {"id": w["ws"], "name": ws_name, "address": ws},
                     "floating": w["floating"], "pseudo": false, "monitor": w["monitor"], "class": w["class"],
@@ -594,6 +601,19 @@ mod tests {
         assert_eq!(preview_window("preview 0x"), None);
         assert_eq!(preview_window("preview 0x../../a"), None);
         assert_eq!(preview_window("j/clients"), None);
+    }
+
+    #[test]
+    fn dock() {
+        let focus = json!({"t": "window", "do": "focus", "id": "1f"});
+        assert_eq!(dispatch(r#"hl.dsp.focus({ window = "address:0x1f" })"#), Some(focus));
+        let minimize = json!({"t": "window", "do": "minimize", "id": "1f"});
+        assert_eq!(dispatch(r#"hl.dsp.window.minimize({ window = "address:0x1f" })"#), Some(minimize));
+        let window = |x: i32, minimized: bool| json!([{"id": "1f", "ws": 1, "x": x, "minimized": minimized}]);
+        let (a, b, c) = (state(1, window(0, false), ""), state(1, window(5, false), ""), state(1, window(5, true), ""));
+        assert_eq!(diff(&a, &b), ["gnomewindow>>1f"]);
+        assert_eq!(diff(&b, &c), ["gnomewindow>>1f"]);
+        assert!(diff(&c, &c).is_empty());
     }
 
     #[test]
