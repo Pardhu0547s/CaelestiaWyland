@@ -58,6 +58,7 @@ login=/usr/share/gnome-shell/extensions/caelestia-login@caelestia-dots.github.io
 if [[ -d $login ]]; then
     check "the login screen matches the project" cmp -s "$repo/gnome/login/extension.js" "$login/extension.js"
     active=$(DCONF_PROFILE=<(printf 'user-db:none\nsystem-db:gdm\n') dconf read /org/gnome/shell/enabled-extensions 2> /dev/null)
+    grep -qs "^system-db:gdm" /etc/dconf/profile/gdm || active=
     if [[ $active == *caelestia-login* ]]; then good "the login screen uses it"
     else fail "the login screen loads ${active:-nothing} instead: sudo $repo/gnome-ubuntu/install-login-screen.sh"; fi
 fi

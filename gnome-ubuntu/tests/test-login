@@ -20,6 +20,23 @@ def type(text):
 def logins():
     return (dir / "logins").read_text().split("\n")[:-1]
 
+# The app GDM Settings deletes the settings that come after its own, and builds the rest again
+root = dir / "root"; db = root / "etc/dconf/db"
+def install(*args):
+    return subprocess.run([here.parent / "install-login-screen.sh", *args], capture_output=True, env={**os.environ, "ROOT": str(root)}).returncode
+def built():
+    return b"caelestia-login" in (db / "gdm").read_bytes()
+for old in ("gdm.d/96-caelestia-login", "gdm.d/locks/96-caelestia-login"):
+    (db / old).parent.mkdir(parents=True, exist_ok=True); (db / old).write_text("")
+check("the login screen is installed", lambda: (install(), built()), (0, True))
+theirs = str(db / "gdm.d/95-gdm-settings")
+later = [f for f in (db / "gdm.d").rglob("*") if f.is_file() and str(f) > theirs]
+check("GDM Settings finds nothing of it to delete", lambda: later, [])
+pathlib.Path(theirs).write_text("[org/gnome/login-screen]\nlogo=''\n")
+subprocess.run(["dconf", "compile", db / "gdm", db / "gdm.d"], check=True)
+check("and it is still on after that", built)
+check("it can be removed", lambda: (install("--uninstall"), built()), (0, False))
+
 theme = {"primary": "ff8800", "surface": "101010"}
 scheme = dir / "login-scheme.json"
 dir.mkdir(parents=True, exist_ok=True)
