@@ -84,6 +84,12 @@ def type_text(text):
     for c in text:
         key(ord(c)); time.sleep(0.05)
 
+def cmdline(process):
+    try:
+        return (process / "cmdline").read_text()
+    except OSError:
+        return ""
+
 session = start()
 try:
     ready(session); plug_mouse(); key(ESC)
@@ -105,6 +111,9 @@ try:
     check("a saved network needs no password", lambda: state()[:3], ["", "true", "Home"])
     ipc("wifi", "leave")
     check("one whose profile has another name can be left", active, "")
+
+    watchers = lambda: sum(c.endswith("nmcli\0monitor\0") and str(bin) in c for c in map(cmdline, pathlib.Path("/proc").glob("[0-9]*")))
+    check("one program watches the network for everything", watchers, 1)
 
     ipc("nexus", "open")
     check("the settings open", lambda: bool(js(f"{NEXUS}?.get_title()")), timeout=10)

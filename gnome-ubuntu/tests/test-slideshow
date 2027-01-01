@@ -57,6 +57,20 @@ try:
     check("and then it goes on", lambda: current() != "2.png", timeout=9)
     slideshow(enabled=False, minutes=0.05); time.sleep(1.5); last = current(); time.sleep(6)
     check("turning it off stops it", current, last)
+    picks = [last]
+    for _ in range(8):
+        ipc("wallpaper", "random"); time.sleep(1.5); picks.append(current())
+    print("     ", *picks)
+    check("a random one is always another, and never the broken one",
+        lambda: all(a != b for a, b in zip(picks, picks[1:])) and "broken.png" not in picks)
+    def colour(name):
+        subprocess.run([here / "test-shot", dir, dir / name])
+        return GdkPixbuf.Pixbuf.new_from_file(str(dir / name)).new_subpixbuf(W // 2, H // 3, 1, 1).get_pixels()[:3]
+    before = colour("shown.png")
+    (state / "wallpaper").chmod(0o500); ipc("wallpaper", "random"); time.sleep(3)
+    check("one that can not be set is reported, and the last one stays",
+        lambda: ["Unable to set" in (dir / "gnome-shell.log").read_text(), colour("failed.png") == before], [True, True])
+    (state / "wallpaper").chmod(0o700)
 
     out("caelestia", "wallpaper", "set", str(folder / FIRST))
     file = conf / "shell.json"; config = json.loads(file.read_text())
@@ -68,6 +82,7 @@ try:
         text = text.replace(f'readonly property string {part}: timeComponents[{index}] ?? ""',
             f'readonly property string {part}: {json.dumps([t.split(":")[index] for t in times])}[Math.floor(clock.seconds / 5) % 4]')
     qml.write_text(text); restart()
+    time.sleep(6) # Until nothing is shown over the clock
     found = {}
     for i in range(4):
         time.sleep(5 - time.time() % 5 + 1.5)

@@ -1,13 +1,25 @@
 #include "wallpapers.hpp"
 
+#include <qloggingcategory.h>
 #include <qrandom.h>
 
 #include <caelestia/config/config.hpp>
 #include <caelestia/wallpaper/wallpaper.hpp>
 
 #include "config/libconfig.hpp"
+#include "core/toaster.hpp"
+#include "util/i18n.hpp"
+
+namespace {
+
+Q_LOGGING_CATEGORY(lcWallpapers, "caelestia.scheme.wallpapers", QtInfoMsg)
+
+} // namespace
 
 namespace caelestia::shell::scheme {
+
+using Qt::StringLiterals::operator""_s;
+using util::i18n::mark;
 
 namespace {
 
@@ -74,9 +86,17 @@ void Wallpapers::commit() {
     if (m_committed)
         return;
 
-    wallpaper::set(m_current, ::caelestia::config::Config::instance().scheme().smart()).then(this, [this] {
-        applyState(m_current, true);
-    });
+    wallpaper::set(m_current, ::caelestia::config::Config::instance().scheme().smart())
+        .then(this,
+            [this] {
+                applyState(m_current, true);
+            })
+        .onFailed(this, [this, path = m_current](const std::exception& e) {
+            qCWarning(lcWallpapers) << "Unable to set" << path << "as wallpaper:" << e.what();
+            Toaster::instance()->toast(mark(u"Unable to set the wallpaper"_s), path, u"broken_image"_s, Toast::Type::Error);
+            if (m_current == path)
+                reset();
+        });
 }
 
 void Wallpapers::reset() {

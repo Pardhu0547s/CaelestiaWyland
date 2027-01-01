@@ -63,6 +63,8 @@ Singleton {
     readonly property string connectionParamBssid: "802-11-wireless.bssid"
     readonly property string connectionParamHidden: "802-11-wireless.hidden"
 
+    signal changed // whenever NetworkManager reports something
+
     // Splits a line of nmcli's terse output. Colons inside a value have a backslash in front.
     function splitFields(line: string): list<string> {
         const fields = [""];
@@ -248,7 +250,7 @@ Singleton {
             // connections. A physical NIC always has
             // /sys/class/net/<iface>/device; veth/bridge/tun interfaces
             // never do, so that's how we tell them apart.
-            const proc = physicalCheckProc.createObject(root);
+            const proc = shellProc.createObject(root);
             proc.callback = result => {
                 if (!result.success) {
                     console.warn(lc, `Failed to classify ethernet interfaces (exited: ${result.exitCode}); keeping the unfiltered list.`);
@@ -1096,18 +1098,19 @@ Singleton {
         speedProc.running = true;
     }
 
-    // Reads cumulative since-boot byte counters from sysfs for an interface and
-    // returns a human-readable total via the callback.
-    function getEthernetDataUsage(interfaceName: string, callback: var): void {
-        if (!interfaceName || interfaceName.length === 0) {
-            if (callback)
-                callback("");
-            return;
-        }
-        dataUsageProc.iface = interfaceName;
-        dataUsageProc.cb = callback;
-        dataUsageProc.command = ["sh", "-c", `cat /sys/class/net/${interfaceName}/statistics/rx_bytes /sys/class/net/${interfaceName}/statistics/tx_bytes 2>/dev/null`];
-        dataUsageProc.running = true;
+    // Calls back with the bytes received and sent since an interface came up, or not at all without one
+    function getTransferred(interfaceName: string, callback: var): void {
+        const proc = shellProc.createObject(root);
+        proc.callback = result => {
+            const nums = result.output.trim().split("\n").map(n => parseInt(n, 10));
+            if (nums.length === 2 && !nums.some(isNaN))
+                callback(nums[0], nums[1]);
+        };
+        proc.exec(["sh", "-c", 'cd "/sys/class/net/$1/statistics" && cat rx_bytes tx_bytes', "sh", interfaceName]);
+    }
+
+    function getEthernetDataUsage(interfaceName: string): void {
+        getTransferred(interfaceName, (received, sent) => root.ethernetDataUsage = Units.formatBytes(received + sent));
     }
 
     function getEthernetDeviceDetails(interfaceName: string, callback: var): void {
@@ -1231,7 +1234,7 @@ Singleton {
     }
 
     Component {
-        id: physicalCheckProc
+        id: shellProc
 
         Process {
             id: proc
@@ -1273,28 +1276,6 @@ Singleton {
     }
 
     Process {
-        id: dataUsageProc
-
-        property string iface
-        property var cb
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const nums = text.trim().split("\n").map(n => parseInt(n.trim(), 10)).filter(n => !isNaN(n));
-                if (nums.length < 2) {
-                    if (dataUsageProc.cb)
-                        dataUsageProc.cb("");
-                    return;
-                }
-                const human = Units.formatBytes(nums[0] + nums[1]);
-                root.ethernetDataUsage = human;
-                if (dataUsageProc.cb)
-                    dataUsageProc.cb(human);
-            }
-        }
-    }
-
-    Process {
         id: speedProc
 
         stdout: StdioCollector {
@@ -1333,7 +1314,10 @@ Singleton {
                 LANGUAGE: "C.UTF-8"
             })
         stdout: SplitParser {
-            onRead: root.refreshOnConnectionChange()
+            onRead: {
+                root.refreshOnConnectionChange();
+                root.changed();
+            }
         }
         onExited: monitorRestartTimer.start()
     }
