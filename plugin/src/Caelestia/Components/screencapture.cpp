@@ -56,7 +56,8 @@ QImage CaptureSession::compose(const QRect& region) const {
         if (it.value().isNull())
             return {};
 
-        scale = std::max(scale, it.key()->devicePixelRatio());
+        // Not the screen's ratio, which is rounded up where the compositor scales fractionally
+        scale = std::max(scale, static_cast<qreal>(it.value().width()) / it.key()->geometry().width());
     }
     if (scale <= 0.0)
         return {};

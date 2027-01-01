@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """usage: default-apps SHELL_JSON    replaces Caelestia's default apps that are not installed, unless one is chosen.
 Logging out goes through GNOME, which lets apps object; Caelestia's own way ends them at once."""
-import json, shutil, sys
+import json, shutil, subprocess, sys
 path = sys.argv[1]
 settings = json.load(open(path))
 choices = {
@@ -20,6 +20,18 @@ if missing:
     settings.setdefault("general", {}).setdefault("apps", {}).update(missing)
 if logout:
     settings.setdefault("session", {}).setdefault("commands", {})["logout"] = ["gnome-session-quit", "--logout", "--no-prompt"]
-if missing or logout:
+# Few installs can hibernate. Suspending is what the button does then.
+def can_hibernate():
+    try:
+        answer = subprocess.run(["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager", "CanHibernate"], capture_output=True, text=True, timeout=5)
+        return '"na"' not in answer.stdout and '"no"' not in answer.stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+suspend = "hibernate" not in settings.get("session", {}).get("commands", {}) and not can_hibernate()
+if suspend:
+    settings.setdefault("session", {}).setdefault("commands", {})["hibernate"] = ["suspend"]
+    settings["session"].setdefault("icons", {}).setdefault("hibernate", "bedtime")
+if missing or logout or suspend:
     with open(path, "w") as f:
         json.dump(settings, f, indent=4)

@@ -4,7 +4,7 @@ use {
     crate::layout::Rect,
     serde::{Deserialize, Serialize},
     serde_json::{Value, json},
-    std::collections::HashMap,
+    std::collections::{BTreeMap, HashMap},
 };
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -48,6 +48,16 @@ pub struct Window {
     pub focused: bool,
     pub xwayland: bool,
     pub order: i32,
+    /// The special workspace it is set aside on, or nothing.
+    pub special: String,
+}
+
+/// The special workspace that is on screen, if it has a name.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Special {
+    pub name: String,
+    pub monitor: i32,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -85,6 +95,7 @@ pub struct Desktop {
     pub keyboard: Keyboard,
     pub cursor: (i32, i32),
     pub panel: Vec<PanelItem>,
+    pub special: Special,
 }
 
 /// What a request on the command socket asks for.
@@ -106,6 +117,25 @@ fn ws_json(index: i32) -> Value {
     json!({ "id": index + 1, "name": name, "address": name })
 }
 
+const SPECIAL: &str = "special:";
+
+/// Special workspaces have negative ids, which must stay the same for a name.
+fn special_id(name: &str) -> i32 {
+    -100 - name.bytes().fold(7, |h, b| (h * 31 + i32::from(b)) % 1_000_000)
+}
+
+fn special_json(name: &str) -> Value {
+    let id = special_id(name);
+    json!({ "id": id, "name": format!("{SPECIAL}{name}"), "address": id.to_string() })
+}
+
+/// Whether game mode or its end turns GNOME's animations on. Other options mean nothing here.
+fn animations(code: &str) -> Option<bool> {
+    let (_, options) = code.split_once("animations = {")?;
+    let (_, value) = options.split_once("enabled = ")?;
+    Some(!(value.starts_with("false") || value.starts_with('0')))
+}
+
 impl Desktop {
     pub fn focused_monitor(&self) -> Option<&Monitor> {
         self.monitors.iter().find(|m| m.focused).or(self.monitors.first())
@@ -120,11 +150,43 @@ impl Desktop {
         if w.ws < 0 { self.active } else { w.ws }
     }
 
+    fn ws_json_of(&self, w: &Window) -> Value {
+        if w.special.is_empty() { ws_json(self.ws_of(w)) } else { special_json(&w.special) }
+    }
+
+    /// Id and name.
+    fn ws_id_of(&self, w: &Window) -> (i32, String) {
+        if w.special.is_empty() {
+            let n = self.ws_of(w) + 1;
+            (n, n.to_string())
+        } else {
+            (special_id(&w.special), format!("{SPECIAL}{}", w.special))
+        }
+    }
+
+    /// GNOME has no special workspaces. These exist as long as a window is set aside on them.
+    fn specials(&self) -> BTreeMap<&str, Vec<&Window>> {
+        let mut found: BTreeMap<&str, Vec<&Window>> = BTreeMap::new();
+        for w in self.windows.iter().filter(|w| !w.special.is_empty()) {
+            found.entry(&w.special).or_default().push(w);
+        }
+        found
+    }
+
+    fn special_on(&self, monitor: &Monitor) -> &str {
+        let s = &self.special;
+        if s.monitor == monitor.id && self.specials().contains_key(s.name.as_str()) { &s.name } else { "" }
+    }
+
     fn monitors_json(&self) -> Value {
         let focused = self.focused_monitor().map(|m| m.id);
         self.monitors
             .iter()
             .map(|m| {
+                let special = match self.special_on(m) {
+                    "" => json!({ "id": 0, "name": "", "address": "" }),
+                    name => special_json(name),
+                };
                 json!({
                     "id": m.id, "name": m.name, "description": m.description,
                     "x": m.x, "y": m.y,
@@ -134,37 +196,42 @@ impl Desktop {
                     "transform": 0, "reserved": [0, 0, 0, 0], "dpmsStatus": true,
                     "focused": Some(m.id) == focused,
                     "activeWorkspace": ws_json(self.active),
-                    "specialWorkspace": { "id": 0, "name": "", "address": "" },
+                    "specialWorkspace": special,
                 })
             })
             .collect()
     }
 
     fn workspaces_json(&self) -> Value {
-        let mon = self.focused_monitor();
-        (0..self.workspaces)
-            .map(|i| {
-                let on: Vec<_> = self.windows.iter().filter(|w| self.ws_of(w) == i).collect();
-                let mut ws = ws_json(i);
-                let extra = json!({
-                    "type": "normal",
-                    "monitor": mon.map(|m| m.name.as_str()).unwrap_or(""),
-                    "monitorID": mon.map(|m| m.id).unwrap_or(0),
-                    "windows": on.len(),
-                    "hasfullscreen": on.iter().any(|w| w.fullscreen),
-                    "ispersistent": false,
-                });
-                ws.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-                ws
-            })
-            .collect()
+        let describe = |mut ws: Value, kind: &str, mon: Option<&Monitor>, on: Vec<&Window>| {
+            let extra = json!({
+                "type": kind,
+                "monitor": mon.map(|m| m.name.as_str()).unwrap_or(""),
+                "monitorID": mon.map(|m| m.id).unwrap_or(0),
+                "windows": on.len(),
+                "hasfullscreen": on.iter().any(|w| w.fullscreen),
+                "ispersistent": false,
+            });
+            ws.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            ws
+        };
+        let normal = (0..self.workspaces).map(|i| {
+            let on = self.windows.iter().filter(|w| w.special.is_empty() && self.ws_of(w) == i);
+            describe(ws_json(i), "normal", self.focused_monitor(), on.collect())
+        });
+        let special = self.specials().into_iter().map(|(name, on)| {
+            let mon = self.monitors.iter().find(|m| m.id == on[0].monitor);
+            describe(special_json(name), "special", mon, on)
+        });
+        normal.chain(special).collect()
     }
 
     fn client_json(&self, w: &Window) -> Value {
         json!({
             "address": format!("0x{:x}", w.id), "mapped": true, "hidden": w.hidden,
+            "minimized": w.hidden, // not one of Hyprland's, for the dock
             "at": [w.x, w.y], "size": [w.w, w.h],
-            "workspace": ws_json(self.ws_of(w)),
+            "workspace": self.ws_json_of(w),
             // Every GNOME window floats.
             "floating": true, "pseudo": false, "monitor": w.monitor,
             "class": w.class, "title": w.title,
@@ -214,6 +281,11 @@ impl Desktop {
             ev.push(format!("createworkspace>>{n}"));
             ev.push(format!("createworkspacev2>>{n},{n}"));
         }
+        let (was, is) = (old.specials(), self.specials());
+        for name in is.keys().filter(|n| !was.contains_key(*n)) {
+            ev.push(format!("createworkspace>>{SPECIAL}{name}"));
+            ev.push(format!("createworkspacev2>>{},{SPECIAL}{name}", special_id(name)));
+        }
 
         let before: HashMap<u64, &Window> = old.windows.iter().map(|w| (w.id, w)).collect();
         let after: HashMap<u64, &Window> = self.windows.iter().map(|w| (w.id, w)).collect();
@@ -223,14 +295,19 @@ impl Desktop {
             }
         }
         for w in &self.windows {
-            let (id, ws, title) = (w.id, self.ws_of(w) + 1, clean(&w.title));
+            let (id, (ws, name), title) = (w.id, self.ws_id_of(w), clean(&w.title));
             let Some(o) = before.get(&id) else {
-                ev.push(format!("openwindow>>{id:x},{ws},{},{title}", w.class.replace(',', " ")));
+                ev.push(format!("openwindow>>{id:x},{name},{},{title}", w.class.replace(',', " ")));
                 continue;
             };
-            if old.ws_of(o) + 1 != ws {
-                ev.push(format!("movewindow>>{id:x},{ws}"));
-                ev.push(format!("movewindowv2>>{id:x},{ws},{ws}"));
+            // Workspaces span all monitors on GNOME, so a window can change the monitor alone.
+            if old.ws_id_of(o).0 != ws || o.monitor != w.monitor {
+                ev.push(format!("movewindow>>{id:x},{name}"));
+                ev.push(format!("movewindowv2>>{id:x},{ws},{name}"));
+            }
+            // Not one of Hyprland's. The dock hides from windows that reach it.
+            if (o.x, o.y, o.w, o.h, o.hidden) != (w.x, w.y, w.w, w.h, w.hidden) {
+                ev.push(format!("gnomewindow>>{id:x}"));
             }
             if o.title != w.title || o.class != w.class {
                 ev.push(format!("windowtitle>>{id:x}"));
@@ -255,11 +332,23 @@ impl Desktop {
             ev.push(format!("workspace>>{n}"));
             ev.push(format!("workspacev2>>{n},{n}"));
         }
+        for m in &self.monitors {
+            let before = old.monitors.iter().find(|o| o.name == m.name).map_or("", |o| old.special_on(o));
+            let name = self.special_on(m);
+            if name != before {
+                let prefix = if name.is_empty() { "" } else { SPECIAL };
+                ev.push(format!("activespecial>>{prefix}{name},{}", m.name));
+            }
+        }
         // Workspaces may only go away once nothing refers to them any more.
         for i in self.workspaces..old.workspaces {
             let n = i + 1;
             ev.push(format!("destroyworkspace>>{n}"));
             ev.push(format!("destroyworkspacev2>>{n},{n}"));
+        }
+        for name in was.keys().filter(|n| !is.contains_key(*n)) {
+            ev.push(format!("destroyworkspace>>{SPECIAL}{name}"));
+            ev.push(format!("destroyworkspacev2>>{},{SPECIAL}{name}", special_id(name)));
         }
 
         let key = |w: Option<&Window>| w.map(|w| (w.id, w.class.clone(), w.title.clone()));
@@ -352,8 +441,13 @@ impl Desktop {
                 }
                 None => format!("not supported on GNOME: {arg}"),
             },
-            // Compositor styling has no GNOME counterpart, so accept and ignore it.
-            "eval" | "keyword" | "reload" => "ok".into(),
+            "eval" | "reload" if name == "reload" || animations(arg).is_some() => {
+                let on = animations(arg).unwrap_or(true);
+                actions.push(Action::Extension(json!({ "t": "animations", "on": on })));
+                "ok".into()
+            }
+            // Other compositor styling has no GNOME counterpart, so accept and ignore it.
+            "eval" | "keyword" => "ok".into(),
             _ => "unknown request".into(),
         }
     }
@@ -376,9 +470,22 @@ impl Desktop {
             u64::from_str_radix(addr, 16).ok()
         };
         let msg = match func.as_str() {
-            "hl.dsp.focus" => {
-                json!({ "t": "focusWs", "index": self.target_ws(args.get("workspace")?)? })
+            "hl.dsp.focus" => match args.get("workspace") {
+                None => json!({ "t": "focus", "id": window()? }),
+                Some(ws) => match ws.strip_prefix(SPECIAL) {
+                    Some(name) => json!({ "t": "special", "name": name, "toggle": false }),
+                    None => json!({ "t": "focusWs", "index": self.target_ws(ws)? }),
+                },
+            },
+            "hl.dsp.workspace.toggle_special" => {
+                let name = args.get("").map_or("special", |n| n.trim_start_matches(SPECIAL));
+                json!({ "t": "special", "name": name, "toggle": true })
             }
+            "hl.dsp.window.move" if args.get("workspace")?.starts_with("special") => {
+                let name = args.get("workspace")?.strip_prefix(SPECIAL).filter(|n| !n.is_empty());
+                json!({ "t": "setAside", "id": window()?, "name": name.unwrap_or("special") })
+            }
+            "hl.dsp.window.minimize" => json!({ "t": "minimize", "id": window()? }),
             "hl.dsp.window.move" => json!({
                 "t": "moveWin", "id": window()?,
                 "index": self.target_ws(args.get("workspace")?)?,
@@ -388,6 +495,13 @@ impl Desktop {
             "hl.dsp.window.pin" => json!({ "t": "togglePin", "id": window()? }),
             "hl.dsp.window.kill" | "hl.dsp.window.close" => {
                 json!({ "t": "close", "id": window()? })
+            }
+            // What GNOME itself has to start: "take-screenshot", "annotate" or "pick-colour"
+            "gnome.tool" => json!({ "t": "tool", "name": args.get("")? }),
+            // See gnome/scripts/wl-copy
+            "gnome.clipboard" => {
+                let (file, mime) = args.get("")?.split_once(' ')?;
+                json!({ "t": "clipboard", "file": file.parse::<u32>().ok()?, "mime": mime })
             }
             "gnome.panel.open" => json!({ "t": "panelOpen", "id": args.get("")? }),
             "hl.dsp.global" => return Some(Action::Shortcut(args.get("")?.clone())),
@@ -494,7 +608,50 @@ mod tests {
             run(r#"gnome.panel.open("a@b.c")"#),
             ext(json!({"t":"panelOpen","id":"a@b.c"}))
         );
+        assert_eq!(
+            run(r#"gnome.clipboard("12 image/png")"#),
+            ext(json!({"t":"clipboard","file":12,"mime":"image/png"}))
+        );
+        assert!(run(r#"gnome.clipboard("../12 image/png")"#).is_empty());
         assert!(d.request("dispatch garbage(").0.starts_with("not supported"));
+    }
+
+    #[test]
+    fn special_workspaces_follow_windows() {
+        let old = desk();
+        let mut new = desk();
+        new.windows[0].special = "music".into();
+        new.windows[0].hidden = true;
+        let id = special_id("music");
+        let ev = new.events_since(&old);
+        let pos = |e: String| ev.iter().position(|x| *x == e).unwrap_or_else(|| panic!("{e}: {ev:?}"));
+        assert!(pos(format!("createworkspacev2>>{id},special:music")) < pos(format!("movewindowv2>>ab,{id},special:music")));
+        let list: Value = serde_json::from_str(&new.request("j/workspaces").0).unwrap();
+        assert_eq!((list[1]["windows"].as_i64(), list[3]["type"].as_str()), (Some(0), Some("special")));
+        let mut shown = new.clone();
+        shown.special = Special { name: "music".into(), monitor: 0 };
+        assert!(shown.events_since(&new).contains(&"activespecial>>special:music,eDP-1".to_string()));
+        assert!(new.events_since(&shown).contains(&"activespecial>>,eDP-1".to_string()));
+        assert_eq!(old.events_since(&new).last().unwrap(), &format!("destroyworkspacev2>>{id},special:music"));
+        let run = |s: &str| old.request(&format!("dispatch {s}")).1;
+        assert_eq!(
+            run(r#"hl.dsp.window.move({ window = "address:0xab", workspace = "special:music" })"#),
+            ext(json!({"t":"setAside","id":0xab,"name":"music"}))
+        );
+        assert_eq!(
+            run(r#"hl.dsp.workspace.toggle_special("music")"#),
+            ext(json!({"t":"special","name":"music","toggle":true}))
+        );
+        assert_eq!(run(r#"hl.dsp.focus({ window = "address:0xab" })"#), ext(json!({"t":"focus","id":0xab})));
+    }
+
+    #[test]
+    fn game_mode_stops_animations() {
+        let run = |s: &str| desk().request(s).1;
+        let batch = "[[BATCH]]eval hl.config({ general = { gaps_in = 0 } });eval hl.config({ animations = { enabled = false } });";
+        assert_eq!(run(batch), ext(json!({"t":"animations","on":false})));
+        assert_eq!(run("reload"), ext(json!({"t":"animations","on":true})));
+        assert!(run("eval hl.bind(\"x\", 1)").is_empty());
     }
 
     #[test]

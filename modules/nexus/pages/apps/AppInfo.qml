@@ -6,6 +6,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.services
 import qs.utils
 import qs.modules.nexus.common
 
@@ -67,7 +68,7 @@ PageBase {
                     Layout.fillWidth: true
                     visible: text
                     text: (root.app?.comment || root.app?.genericName) ?? ""
-                    color: Colours.palette.outline
+                    color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.body.small
                     wrapMode: Text.WordWrap
                 }
@@ -102,6 +103,20 @@ PageBase {
                 const apps = GlobalConfig.launcher.hiddenApps;
                 GlobalConfig.launcher.hiddenApps = checked ? [...apps, root.app.id] : apps.filter(a => a !== root.app.id);
             }
+        }
+
+        // Dock
+        SectionHeader {
+            text: Tr.tr("Dock")
+        }
+
+        ToggleRow {
+            first: true
+            last: true
+            text: Tr.tr("Pin to the dock")
+            subtext: Tr.tr("Keep it there while it is closed")
+            checked: root.app && Dock.isPinned(root.app.id)
+            onToggled: Dock.setPinned(root.app.id, checked)
         }
 
         // Details

@@ -55,12 +55,14 @@ Variants {
                             return false;
 
                         const mon = Hypr.monitorFor(win.screen);
-                        return !Hypr.hasFullscreenWindowOnWs(mon?.activeWorkspace) && !Hypr.hasFullscreenWindowOnWs(Hypr.specialWorkspaceFor(mon));
+                        return !Hypr.hasFullscreenWindowOnWs(mon?.activeWorkspace, mon) && !Hypr.hasFullscreenWindowOnWs(Hypr.specialWorkspaceFor(mon));
                     }
                 }
             }
 
             Visualiser {
+                id: visualiser
+
                 anchors.fill: parent
                 screen: win.modelData
                 wallpaper: wallpaper
@@ -74,6 +76,8 @@ Variants {
             active: Config.background.desktopClock.enabled
 
             anchors.margins: Tokens.padding.extraLargeIncreased
+            // Above the dock if that is wide enough to reach it
+            anchors.bottomMargin: Tokens.padding.extraLargeIncreased + (x < (win.width + Dock.bar.width) / 2 + 40 && x + width > (win.width - Dock.bar.width) / 2 - 40 ? Dock.bar.height : 0)
             anchors.leftMargin: Tokens.padding.extraLargeIncreased + Tokens.sizes.bar.innerWidth + Math.max(Tokens.padding.small, Config.border.thickness)
 
             state: Config.background.desktopClock.position
@@ -167,6 +171,8 @@ Variants {
 
             sourceComponent: DesktopClock {
                 wallpaper: behindClock
+                picture: wallpaper
+                waves: visualiser.playing
                 absX: clockLoader.x
                 absY: clockLoader.y
             }

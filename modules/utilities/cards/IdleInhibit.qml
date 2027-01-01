@@ -65,7 +65,7 @@ StyledRect {
         }
 
         StyledSwitch {
-            checked: RuntimeState.inhibitIdle
+            source: RuntimeState.inhibitIdle
             onToggled: RuntimeState.inhibitIdle = checked
         }
     }

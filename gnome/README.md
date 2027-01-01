@@ -31,6 +31,9 @@ Stopping `caelestia-gnome` brings the normal GNOME panel, OSD and notifications 
 | Super (tap) | Launcher |
 | Super+K | Launcher, dashboard and OSD |
 | Super+Alt+D / S / U / X / N | Dashboard / sidebar / utilities / session / settings |
+| Print, Super+Shift+S | Screenshot of an area or a window, saved and copied |
+| Super+Shift+A | The same, and draw on it first |
+| Super+Shift+C | Copy the colour of a pixel |
 
 The screen recorder in the utilities uses GNOME's own recorder, and saves to `Videos/Recordings`.
 Recording sound takes more processor time, and pausing needs `ffmpeg`.
@@ -75,6 +78,52 @@ A button that has no menu of GNOME's kind is shown, but does nothing.
 Caelestia shows all of them, also those that GNOME and its apps send to GNOME Shell only. The
 setting `replace-notifications` turns this off.
 
+## Notifications
+
+They pop up at the top right and stay in the sidebar, which Super+Alt+S opens. Unlike
+elsewhere, the sidebar does not open the utilities below them; those are at the bottom right
+(Super+Alt+U). To open it with the
+pointer in that corner, turn on hovering for the sidebar in the settings, or set
+`"sidebar": { "showOnHover": true }` in `~/.config/caelestia/shell.json`.
+
+## Dock
+
+It shows pinned and open apps at the bottom while no window is in the way, and always when the
+pointer is at that edge. A click opens the app, goes to its window or minimizes it; a right click
+pins it. The settings (Panels, Dock) can keep it there, or turn it off.
+
+## More shortcuts
+
+| Keys | |
+|---|---|
+| Super+Shift+Z | Set the window aside, or take it back |
+| Super+Z | Show or hide the windows that are set aside |
+| Super+Shift+V | Clipboard history, also `>clip` in the launcher |
+| Super+Shift+E | Emoji, also `>emoji` |
+| Super+Shift+R | Start or stop recording the screen |
+
+The clipboard history keeps the last 200 things in `~/.cache/cliphist`, which only you can read,
+but not what password managers mark as secret. `>clear clipboard` empties it, and the
+extension's setting `keep-clipboard-history` turns it off.
+
+## GNOME's own colours
+
+Light or dark follows from Caelestia to GNOME and back, and GNOME's accent colour becomes the one
+closest to Caelestia's. GNOME's dialogs, window switcher and overview use Caelestia's colours. The
+extension's settings `follow-style`, `follow-accent-colour` and `style-dialogs` turn these off.
+
+These, the dock, the settings' search and several fixes come from the [Ubuntu version](../gnome-ubuntu).
+After changing a settings page, run `gnome/scripts/search-index`.
+
+## Screenshots
+
+Caelestia's screenshot tool saves to `Pictures/Screenshots`; the launcher has it too (`>`).
+Shift+Print and Alt+Print stay GNOME's, for the whole screen and the window. The extension's
+`print-takes-screenshot` setting gives Print back to GNOME as well.
+The idea and the colour picker come from the [Ubuntu version](../gnome-ubuntu). Only Caelestia
+itself can read the screen through the bridge. Other programs can ask it to open the tool, but
+nothing is saved or copied until you select an area.
+
 ## Lock screen
 
 The picture is `~/.face`. If you have none, it becomes a link to the one from GNOME's settings.
@@ -102,10 +151,11 @@ It replaces other extensions on the login screen.
 
 ## Not available on GNOME
 
-- Caelestia's screenshot tool, annotation and colour picking (use Print).
 - Caelestia's idle actions. GNOME's settings decide when to blank, lock and suspend; "Keep awake"
   works with them.
-- Special workspaces, and compositor styling such as blur and game mode.
+- Compositor styling such as blur. Game mode only turns GNOME's animations off.
+
+`gnome/scripts/check` tells whether everything is set up and running.
 
 ## Tests
 
@@ -113,6 +163,10 @@ It replaces other extensions on the login screen.
     gnome/scripts/test-run     # headless GNOME; does not touch your session
     gnome/scripts/test-wallpaper
     gnome/scripts/test-record  # screen recording and notifications
+    gnome/scripts/test-tray    # tray icons
+    gnome/scripts/test-screenshot  # screenshots, drawing on them, colour picker
+    gnome/scripts/test-special # special workspaces, clipboard history, emoji, light and dark
+    gnome/scripts/test-dock    # the dock, GNOME's dialogs, the settings
     gnome/scripts/test-hotplug # plugging in a monitor
     gnome/scripts/test-lock    # the lock screen, with a fake password
     gnome/scripts/test-login   # colours and the login screen, with a fake GDM

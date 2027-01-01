@@ -25,7 +25,7 @@ Singleton {
         FloatingWindow {
             id: win
 
-            color: Colours.tPalette.surface
+            color: "transparent"
             surfaceFormat.opaque: false
 
             onVisibleChanged: {
@@ -44,17 +44,28 @@ Singleton {
 
             title: Tr.tr("Nexus — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx].label)
 
-            Nexus {
-                id: nexus
-
+            ClipRect {
                 anchors.fill: parent
-                nState.screen: win.screen
-                nState.isWindow: true
-                onClose: win.destroy()
-            }
+                radius: win.maximized ? 0 : Tokens.rounding.large
 
-            Behavior on color {
-                CAnim {}
+                StyledRect {
+                    anchors.fill: parent
+                    color: Colours.tPalette.surface
+                }
+
+                WindowFrame {
+                    win: win
+                }
+
+                Nexus {
+                    id: nexus
+
+                    anchors.fill: parent
+                    nState.screen: win.screen
+                    nState.isWindow: true
+                    nState.onMoveWindow: win.startSystemMove()
+                    onClose: win.destroy()
+                }
             }
         }
     }

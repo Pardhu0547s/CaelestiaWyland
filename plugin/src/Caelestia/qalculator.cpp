@@ -14,6 +14,22 @@ using util::i18n::mark;
 
 QMutex Qalculator::s_calculatorMutex;
 
+namespace {
+
+// libqalculate only looks where it was built to be installed, which a private copy is not
+void loadDefinitions() {
+    const auto dir = qEnvironmentVariable("CAELESTIA_QALCULATE_DIR");
+    if (dir.isEmpty()) {
+        CALCULATOR->loadGlobalDefinitions();
+        return;
+    }
+
+    for (const auto& name : { "prefixes", "currencies", "units", "functions", "datasets", "variables" })
+        CALCULATOR->loadDefinitions(u"%1/%2.xml"_s.arg(dir, QLatin1StringView(name)).toLocal8Bit().constData(), false);
+}
+
+} // namespace
+
 Qalculator::Qalculator(QObject* parent)
     : QObject(parent) {
     if (!CALCULATOR) {
@@ -22,7 +38,7 @@ Qalculator::Qalculator(QObject* parent)
         static const auto* s_instance = new Calculator();
         Q_UNUSED(s_instance)
         CALCULATOR->loadExchangeRates();
-        CALCULATOR->loadGlobalDefinitions();
+        loadDefinitions();
         CALCULATOR->loadLocalDefinitions();
     }
 }

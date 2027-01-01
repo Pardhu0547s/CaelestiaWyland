@@ -55,7 +55,7 @@ ConnectedRect {
                 StyledText {
                     id: valueLabel
 
-                    color: Colours.palette.outline
+                    color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.body.small
                 }
             }

@@ -1,6 +1,7 @@
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.services
 import qs.modules.nexus.common
 
 PageBase {
@@ -34,6 +35,13 @@ PageBase {
             text: Tr.tr("Launcher")
             subtext: Config.launcher.enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status")
             onClicked: root.nState.openSubPage(3)
+        }
+
+        NavRow {
+            icon: "call_to_action"
+            text: Tr.tr("Dock")
+            subtext: Dock.enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status")
+            onClicked: root.nState.openSubPage(12)
         }
 
         NavRow {

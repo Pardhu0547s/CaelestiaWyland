@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""End-to-end test of tray icons, with the AppIndicator extension if it is installed."""
+import os
+INDICATORS = "appindicatorsupport@rgcjonas.gmail.com"
+installed = os.path.isdir(f"/usr/share/gnome-shell/extensions/{INDICATORS}")
+if installed:
+    os.environ["EXTRA_EXTENSION"] = INDICATORS
+from testlib import *
+
+# Registers only its path and never again, as some programs do.
+ITEM = """
+import Gio from 'gi://Gio'; import GLib from 'gi://GLib';
+const xml = `<node><interface name="org.kde.StatusNotifierItem">
+${['Category', 'Id', 'Title', 'Status', 'IconName'].map(n => `<property name="${n}" type="s" access="read"/>`).join('')}
+<property name="ItemIsMenu" type="b" access="read"/></interface></node>`;
+const item = Gio.DBusExportedObject.wrapJSObject(xml, {Category: 'ApplicationStatus', Id: 'test', Title: 'Test',
+    Status: 'Active', IconName: 'dialog-information', ItemIsMenu: false});
+item.export(Gio.DBus.session, '/org/test/Tray');
+let done = false;
+Gio.bus_watch_name(Gio.BusType.SESSION, 'org.kde.StatusNotifierWatcher', 0, () => {
+    if (done) return;
+    done = true;
+    Gio.DBus.session.call('org.kde.StatusNotifierWatcher', '/StatusNotifierWatcher', 'org.kde.StatusNotifierWatcher',
+        'RegisterStatusNotifierItem', new GLib.Variant('(s)', ['/org/test/Tray']), null, 0, -1, null, null);
+}, null);
+new GLib.MainLoop(null, false).run();
+"""
+
+def busctl(*args):
+    return subprocess.run(["busctl", "--user", *args], env=env(), capture_output=True, text=True).stdout
+
+def owner():
+    line = busctl("status", "org.kde.StatusNotifierWatcher")
+    return next((l[5:] for l in line.splitlines() if l.startswith("Comm=")), None)
+
+def items():
+    return busctl("get-property", "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
+                  "org.kde.StatusNotifierWatcher", "RegisteredStatusNotifierItems").count(":1.")
+
+(dir / "bus").unlink(missing_ok=True)
+session = start()
+app = again = None
+try:
+    check("the session starts", lambda: (dir / "bus").exists() and bool(env()["DBUS_SESSION_BUS_ADDRESS"]), timeout=10)
+    (dir / "item.mjs").write_text(ITEM)
+    app = subprocess.Popen(["gjs", "-m", dir / "item.mjs"], env=env())
+    check("shell maps its layers", lambda: js("global.display.list_all_windows().length>=6"), timeout=25)
+    check("Caelestia manages the icons", owner, "qs", timeout=10)
+    check("and knows the one from before it", items, 1)
+    js("Main.screenShield.lock(false);1")
+    check("the screen locks", lambda: js("Main.sessionMode.isLocked"))
+    time.sleep(1); js("Main.screenShield.deactivate(false);1")
+    check("and unlocks", lambda: js("Main.sessionMode.isLocked"), False)
+    time.sleep(1)
+    check("the icon is still there", items, 1)
+    for p in out("pgrep", "-x", "qs").split():
+        try:
+            if str(dir) in pathlib.Path(f"/proc/{p}/environ").read_text(errors="ignore"):
+                os.kill(int(p), signal.SIGKILL)
+        except ProcessLookupError:
+            pass # of another test
+    if installed:
+        check("after a crash, GNOME shows the icons again", owner, "gnome-shell", timeout=10)
+    time.sleep(3)
+    again = subprocess.Popen([here / "caelestia-gnome"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=env() | {"CAELESTIA_GNOME_SHELL": str(dir / "shell"), "DBUS_SYSTEM_BUS_ADDRESS": f"unix:path={dir}/run/system-bus"})
+    check("when it is started again, Caelestia does", owner, "qs", timeout=20)
+    check("and has the icon", items, 1, timeout=10)
+    app.terminate(); app.wait()
+    check("it goes away with its program", items, 0)
+finally:
+    if app and app.poll() is None:
+        app.terminate()
+    if again:
+        again.terminate(); again.wait()
+    finish(session)
+report()

@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""End-to-end test of special workspaces, game mode, clipboard history, emoji and the light or dark style."""
+from testlib import *
+
+def workspaces():
+    return [(w["name"], w["windows"]) for w in json.loads(hypr("-j", "workspaces")) if w["type"] == "special"]
+def shown():
+    return [m["specialWorkspace"]["name"] for m in json.loads(hypr("-j", "monitors")) if m["specialWorkspace"]["name"]]
+def shot(name):
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+def address():
+    return hex(int(js(WIN + ".get_id()")))
+def typed(text):
+    [key(ord(c)) for c in text]
+minimized = lambda: js(WIN + ".minimized")
+text = lambda: js("globalThis.C=null;imports.gi.St.Clipboard.get_default().get_text(imports.gi.St.ClipboardType.CLIPBOARD,"
+                  "(c,t)=>{globalThis.C=t});1") and (time.sleep(0.3), js("globalThis.C"))[1]
+def copy(value):
+    js(f"imports.gi.St.Clipboard.get_default().set_text(imports.gi.St.ClipboardType.CLIPBOARD,{json.dumps(value)});1")
+SHIFT, Z = 0xffe1, ord("z")
+launcher = lambda: ipc("drawers", "isOpen", "launcher")
+
+session = start()
+app = None
+try:
+    check("shell maps its layers", lambda: js("global.display.list_all_windows().length>=6"), timeout=25)
+    js("Main.overview.hide();1"); time.sleep(1)
+    (dir / "win.mjs").write_text(WINDOW)
+    app = subprocess.Popen(["gjs", "-m", dir / "win.mjs"], env=env())
+    check("a window opens", lambda: js(FOCUS), "Test, window")
+    key(SHIFT); time.sleep(1)
+
+    key(SUPER, Z)
+    check("with nothing set aside, nothing is shown", shown, [])
+    key(SUPER, SHIFT, Z)
+    check("Super+Shift+Z sets a window aside", minimized)
+    check("Caelestia sees the special workspace", workspaces, [("special:special", 1)])
+    check("which is hidden", shown, [])
+    key(SUPER, Z)
+    check("Super+Z shows it", minimized, False)
+    check("Caelestia sees that", shown, ["special:special"])
+    check("with the keyboard", lambda: js(FOCUS), "Test, window")
+    check("the shell lists it", lambda: ipc("hypr", "listSpecialWorkspaces"), "special:special")
+    time.sleep(0.5); shot("special"); key(SUPER, Z)
+    check("Super+Z hides it again", minimized)
+    hypr("dispatch", 'hl.dsp.workspace.toggle_special("special")')
+    check("Caelestia's bar can show it", minimized, False)
+    hypr("dispatch", 'hl.dsp.focus({ workspace = "2" })')
+    check("changing the workspace hides it", lambda: [minimized(), shown()], [True, []])
+    hypr("dispatch", 'hl.dsp.focus({ workspace = "special:special" })')
+    check("it can be shown there", lambda: [minimized(), js(WIN + ".get_workspace().index()")], [False, 1])
+    js(WIN + ".minimize();1"); check("minimizing the window hides it", shown, [])
+    js(WIN + ".unminimize();1"); check("bringing it back shows it", shown, ["special:special"])
+    time.sleep(0.4); key(SUPER, SHIFT, Z)
+    check("Super+Shift+Z takes the window back", lambda: [minimized(), workspaces(), js(WIN + ".is_above()")], [False, [], False])
+    hypr("dispatch", f'hl.dsp.window.move({{ window = "address:{address()}", workspace = "special:music" }})')
+    check("a window can go to a named one", workspaces, [("special:music", 1)])
+    hypr("dispatch", f'hl.dsp.window.move({{ window = "address:{address()}", workspace = "1", follow = true }})')
+    check("and back to a normal one", lambda: [minimized(), workspaces(), js(WIN + ".get_workspace().index()")], [False, [], 0])
+
+    animations = "imports.gi.St.Settings.get().enable_animations"
+    before = js(animations)
+    ipc("gameMode", "enable"); check("game mode turns animations off", lambda: js(animations), False)
+    ipc("gameMode", "disable"); check("and on again", lambda: js(animations), before)
+
+    for value in ("first thing", "second thing"):
+        copy(value); time.sleep(0.6)
+    check("what is copied is kept", lambda: [l.split("\t")[1] for l in out(repo / ".gnome/root/usr/bin/cliphist", "list").splitlines()],
+          ["second thing", "first thing"])
+    check("where only you can read it", lambda: oct((dir / "cache/cliphist/db").stat().st_mode & 0o77), "0o0")
+    key(SUPER, SHIFT, ord("v"))
+    check("Super+Shift+V opens the history", launcher, "1")
+    time.sleep(1.5); shot("clipboard"); typed("first"); time.sleep(1); key(0xff0d)
+    check("Enter copies an older one", text, "first thing")
+    check("and closes the launcher", launcher, "0"); time.sleep(0.5)
+    key(SUPER, SHIFT, ord("e"))
+    check("Super+Shift+E opens the emoji", launcher, "1")
+    time.sleep(1.5); typed("red heart"); time.sleep(1); shot("emoji"); key(0xff0d)
+    check("Enter copies one", text, "❤️"); time.sleep(0.5)
+    picture = pathlib.Path("/usr/share/pixmaps/fedora-logo-small.png")
+    if picture.exists():
+        js(f"imports.gi.St.Clipboard.get_default().set_content(imports.gi.St.ClipboardType.CLIPBOARD,'image/png',imports.gi.GLib.Bytes.new(imports.gi.GLib.file_get_contents('{picture}')[1]));1")
+        time.sleep(0.6); copy("text again"); time.sleep(0.6)
+        key(SUPER, SHIFT, ord("v")); time.sleep(1.5); typed("image"); time.sleep(1); shot("image"); key(0xff0d)
+        paste = lambda: subprocess.run(["wl-paste", "--type", "image/png"], env=env(), capture_output=True, timeout=5).stdout
+        check("pictures are kept as well", lambda: paste() == picture.read_bytes()); time.sleep(0.5)
+    out("env", "PATH=/usr/bin", "HYPRLAND_INSTANCE_SIGNATURE=", here / "wl-copy", "--", "no focus needed")
+    check("copying works from outside", text, "no focus needed")
+    check("through the bridge", lambda: (dir / "shell.log").read_text().count("gnome.clipboard(") >= 3)
+    key(SUPER); time.sleep(1); typed(">clear"); time.sleep(1); key(0xff0d)
+    check("the launcher can clear the history", lambda: out(repo / ".gnome/root/usr/bin/cliphist", "list"), "")
+
+    mode = lambda: json.loads((dir / "state/caelestia/scheme.json").read_text())["mode"]
+    def style(value=None):
+        args = ["org.gnome.desktop.interface", "color-scheme"]
+        return out("gsettings", "set", *args, value) if value else out("gsettings", "get", *args).strip("'")
+    first = mode()
+    other, names = ("light", ("default", "prefer-dark")) if first == "dark" else ("dark", ("prefer-dark", "default"))
+    if style() != names[1]:
+        style(names[1]); time.sleep(6)
+    style(names[0]); check(f"GNOME's {other} style reaches Caelestia", mode, other)
+    time.sleep(6); check("and stays", mode, other); shot("other-style")
+    ipc("colours", "setMode", first); check("Caelestia's reaches GNOME", style, names[1])
+    time.sleep(1); check("and stays as well", mode, first)
+finally:
+    if app:
+        app.terminate()
+    finish(session)
+report(expected="can't access property \"get_boolean\", this._settings is null")

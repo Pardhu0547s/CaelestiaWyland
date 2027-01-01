@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""End-to-end test of Caelestia's screenshot tool and the colour picker."""
+from testlib import *
+
+pictures = dir / "home/Pictures/Screenshots"
+shots = lambda: sorted(pictures.glob("*.png"))
+scale = float(os.environ.get("SCALE", 1))
+
+def size_of(data):
+    return [int.from_bytes(data[16:20]), int.from_bytes(data[20:24])]
+
+def size(png):
+    return size_of(pathlib.Path(png).read_bytes())
+
+def button(pressed):
+    js(f"_p.notify_button(imports.gi.GLib.get_monotonic_time(),1,{pressed});1"); time.sleep(0.15)
+
+def drag(x1, y1, x2, y2):
+    move(x1 - 5, y1 - 5); time.sleep(0.1); move(x1, y1); time.sleep(0.2); button(1)
+    for i in range(1, 6):
+        move(x1 + (x2 - x1) * i // 5, y1 + (y2 - y1) * i // 5); time.sleep(0.06)
+    button(0)
+
+LAYER = f"[...{EXT}._layers.values()].filter(l=>l.namespace==='caelestia-capture-overlay')"
+overlay = lambda: js(LAYER + ".length")
+focused = lambda: js(f"({LAYER}).some(l=>global.display.focus_window?.get_title()==='caelestia-gnome-layer:'+l.id)")
+def clipboard():
+    return subprocess.run(["wl-paste", "--type", "image/png"], env=env(), capture_output=True, timeout=5).stdout
+text = lambda: js("globalThis.C=null;imports.gi.St.Clipboard.get_default().get_text(imports.gi.St.ClipboardType.CLIPBOARD,"
+                  "(c,t)=>{globalThis.C=t});1") and (time.sleep(0.3), js("globalThis.C"))[1]
+monitors = len(os.environ.get("SIZE", "1").split())
+SHIFT = 0xffe1
+
+session = start()
+app = None
+try:
+    check("shell maps its layers", lambda: js("global.display.list_all_windows().length>=6"), timeout=25)
+    js("Main.overview.hide();1"); time.sleep(1)
+    (dir / "win.mjs").write_text(WINDOW)
+    app = subprocess.Popen(["gjs", "-m", dir / "win.mjs"], env=env())
+    check("a window opens", lambda: js(FOCUS), "Test, window")
+    js(WIN + ".move_frame(true,300,200);1"); move(10, 10); key(SHIFT); time.sleep(1)
+    x, y, w, h = js(f"const r={WIN}.get_frame_rect();JSON.stringify([r.x,r.y,r.width,r.height])")
+
+    key(SUPER, SHIFT, ord("s"))
+    check("Super+Shift+S opens the tool on every monitor", overlay, monitors)
+    check("with the keyboard", focused)
+    time.sleep(1); subprocess.run([here / "test-shot", dir, dir / "tool.png"])
+    drag(x + 50, y + 100, x + 250, y + 300)
+    check("the area is saved", lambda: len(shots()), 1)
+    check("in its size", lambda: [abs(a - 200 * scale) <= 2 for a in size(shots()[0])], [True, True])
+    check("and shows the window", lambda: colours(shots()[0], 20, 180), ["red", "blue"])
+    check("the tool closes", overlay, 0)
+    check("the picture is on the clipboard", lambda: clipboard() == shots()[0].read_bytes())
+
+    time.sleep(1); js(WIN + ".activate(global.get_current_time());1")
+    key(SUPER, SHIFT, ord("s"))
+    check("it opens again", overlay, monitors); time.sleep(1)
+    key(ESC)
+    check("Escape closes it", overlay, 0)
+    check("without a picture", lambda: len(shots()), 1)
+
+    PRINT = 0xff61
+    time.sleep(0.5); key(PRINT)
+    check("Print opens it as well", overlay, monitors); time.sleep(1); key(ESC)
+    check("and Escape closes it", overlay, 0)
+    check("GNOME's own tool stays closed", lambda: js("Main.screenshotUI.visible"), False)
+    time.sleep(0.5); js("Main.overview.show();1"); time.sleep(1); key(PRINT)
+    check("in the overview, Print opens GNOME's", lambda: js("Main.screenshotUI.visible"))
+    key(ESC); time.sleep(0.5); js("Main.overview.hide();1"); time.sleep(0.5)
+
+    time.sleep(0.5); key(SUPER, SHIFT, ord("a"))
+    check("Super+Shift+A opens it for drawing", overlay, monitors); time.sleep(1)
+    drag(x + 50, y + 100, x + 250, y + 300); time.sleep(1.5)
+    check("it stays open with the tools", overlay, monitors)
+    subprocess.run([here / "test-shot", dir, dir / "annotate.png"])
+    js("imports.gi.St.Clipboard.get_default().set_text(imports.gi.St.ClipboardType.CLIPBOARD,'');1")
+    drag(x + 80, y + 130, x + 220, y + 130); time.sleep(0.5)
+    click(js("Main.layoutManager.monitors[0].width") // 2 + 428, 30)
+    check("Copy copies", lambda: size_of(clipboard()) == size(shots()[0]))
+    check("what was drawn as well", lambda: clipboard() != shots()[0].read_bytes())
+    check("and closes the tool", overlay, 0)
+    check("without saving", lambda: len(shots()), 1)
+
+    time.sleep(0.5); move(x + 100, y + 150)
+    key(SUPER, SHIFT, ord("c")); time.sleep(1)
+    move(x + 102, y + 150); time.sleep(0.5); button(1); button(0)
+    check("the colour under the pointer is copied", text, "#ff0000")
+    time.sleep(0.5); subprocess.run([here / "test-shot", dir, dir / "colour.png"])
+
+    time.sleep(1); key(SUPER)
+    check("the launcher opens", lambda: ipc("drawers", "isOpen", "launcher"), "1")
+    time.sleep(1); [key(ord(c)) for c in ">annot"]; time.sleep(1)
+    subprocess.run([here / "test-shot", dir, dir / "launcher.png"]); key(0xff0d)
+    check("and has the tool as well", overlay, monitors)
+    time.sleep(1); key(ESC)
+    check("which closes", overlay, 0)
+    for sum, result in (("3 hours to minutes", "180 min"), ("5 USD to EUR", "EUR ")):
+        time.sleep(1); key(SUPER); time.sleep(1)
+        [key(ord(c)) for c in ">calc " + sum]; time.sleep(1); key(0xff0d)
+        check(f"the calculator copies {sum}", lambda: text().startswith(result))
+    check("no pixels are left behind", lambda: len(list((dir / "run").glob("caelestia-gnome-preview-*"))), 0)
+finally:
+    if app:
+        app.terminate()
+    finish(session)
+# GNOME's own date menu, when notifications go away while it shuts down
+report(expected="can't access property \"get_boolean\", this._settings is null")

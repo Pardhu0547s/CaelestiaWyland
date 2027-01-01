@@ -99,6 +99,7 @@ MouseArea {
 
         MouseArea {
             anchors.fill: parent
+            enabled: root.expanded // Closed menus must not catch input meant for what is below them
             hoverEnabled: true
             onWheel: e => e.accepted = true
         }

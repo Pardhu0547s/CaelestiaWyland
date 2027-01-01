@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""The part of Caelestia's command line tool that the shell itself calls: its screen recorder.
+"""The parts of Caelestia's command line tool that the shell and this port need.
 
 usage: caelestia record start screen|region [--sound]
-       caelestia record toggle-pause | stop
+       caelestia record toggle-pause | toggle | stop
+       caelestia screenshot [--annotate]
+       caelestia emoji list
+       caelestia clipboard copy ID TYPE  (from the history)
+       caelestia toggle NAME            (a special workspace)
+       caelestia shell TARGET FUNCTION [ARGUMENT..]
 
-The original needs gpu-screen-recorder. This one uses GNOME's own recorder, and describes the
+The original recorder needs gpu-screen-recorder. This one uses GNOME's own recorder, and describes the
 recording in the same file, which is what the shell watches."""
 import json, os, pathlib, shutil, signal, socket, subprocess, sys, time
 import gi
@@ -16,9 +21,9 @@ state_file = runtime / "record.json"
 now = lambda: time.time_ns() // 1_000_000
 
 
-def notify(title, body=""):
+def notify(title, body="", app="Screen recorder", icon="media-record-symbolic"):
     print(f"{title}. {body}".strip(), file=sys.stderr)
-    subprocess.run(["notify-send", "--app-name=Screen recorder", "--icon=media-record-symbolic", title, body], check=False)
+    subprocess.run(["notify-send", f"--app-name={app}", f"--icon={icon}", title, body], check=False)
 
 
 def start_ticks(pid):
@@ -44,12 +49,16 @@ def save(state):
     part.replace(state_file)
 
 
-def pick_region():
-    """Asks the running shell, whose overlay this is. None means cancelled."""
+def ask_shell(**request):
     with socket.socket(socket.AF_UNIX) as s:
         s.connect(str(runtime / "shell.sock"))
-        s.sendall(b'{"method":"pickRegion"}\n')
-        answer = json.loads(s.makefile().readline() or "{}")
+        s.sendall(json.dumps(request).encode() + b"\n")
+        return json.loads(s.makefile().readline() or "{}")
+
+
+def pick_region():
+    """Asks the running shell, whose overlay this is. None means cancelled."""
+    answer = ask_shell(method="pickRegion")
     time.sleep(0.6)  # the overlay fades out
     if answer.get("error") == "cancelled":
         return None
@@ -235,7 +244,73 @@ def stop():
     sys.exit("the recorder did not stop")
 
 
+def screenshot(annotate):
+    """The shell's overlay does the work. What it saved is only in its cache."""
+    say = lambda title, body="", icon="camera-photo-symbolic": notify(title, body, "Screenshot", icon)
+    try:
+        answer = ask_shell(method="screenshot", annotate=annotate)
+        if answer.get("error") == "cancelled":
+            return
+        if "file" not in answer:
+            raise RuntimeError(f"the shell answered {answer}")
+        if answer.get("copied"):
+            return say("Screenshot copied", icon=answer["file"])
+        pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or str(pathlib.Path.home() / "Pictures")
+        target = pathlib.Path(pictures) / "Screenshots" / time.strftime("Screenshot_%Y%m%d_%H-%M-%S.png")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(answer["file"], target)
+        with open(target, "rb") as picture:
+            copied = subprocess.run(["wl-copy", "--type", "image/png"], stdin=picture, stdout=subprocess.DEVNULL).returncode == 0
+        say("Screenshot saved and copied" if copied else "Screenshot saved", str(target), str(target))
+    except Exception as e:
+        say("Could not take a screenshot", str(e))
+        sys.exit(1)
+
+
+def copy_again(number, mime):
+    here = pathlib.Path(__file__).resolve().parents[2] / ".gnome"
+    found = subprocess.run([here / "root/usr/bin/cliphist", "decode", number], capture_output=True, check=True)
+    subprocess.run([here / "bin/wl-copy", "--type", mime], input=found.stdout, check=True)
+
+
+def coloured(emoji):
+    """The names are those of plain symbols. This mark asks for the coloured picture of such a symbol."""
+    from unicodedata import east_asian_width
+    plain = lambda c: 0x2000 <= ord(c) < 0xE0000 and not 0x1F1E6 <= ord(c) <= 0x1F1FF and c not in "\u200d\u20e3\ufe0f" \
+        and east_asian_width(c) != "W"
+    return "".join(c + "\ufe0f" * (plain(c) and not "\U0001f3fb" <= emoji[i + 1:i + 2] <= "\U0001f3ff"
+                                   and emoji[i + 1:i + 2] != "\ufe0f") for i, c in enumerate(emoji))
+
+
+def emojis():
+    """Each with its name and what else it can be found by."""
+    from xml.etree import ElementTree
+    here = pathlib.Path(__file__).resolve().parents[2] / ".gnome/root/usr/share/unicode/cldr/common"
+    names, words = {}, {}
+    for part in ("annotations", "annotationsDerived"):
+        for e in ElementTree.parse(here / part / "en.xml").iter("annotation"):
+            (names if e.get("type") else words)[e.get("cp")] = e.text
+    for emoji, name in names.items():
+        # Symbols and punctuation have names as well.
+        if max(map(ord, emoji)) >= 0x1F000 or "\ufe0f" in emoji or 0x2600 <= ord(emoji[0]) < 0x27C0:
+            more = [w for w in words.get(emoji, "").split(" | ") if w and w not in name]
+            print(coloured(emoji), name, *(["·", ", ".join(more)] if more else []))
+
+
 match sys.argv[1:]:
+    case ["clipboard", "copy", number, mime]:
+        copy_again(number, mime)
+    case ["emoji", "list"]:
+        emojis()
+    case ["toggle", name]:
+        sys.exit(subprocess.run(["hyprctl", "dispatch", f"hl.dsp.workspace.toggle_special({json.dumps(name)})"]).returncode)
+    case ["record", "toggle"]:
+        stop() if live() else start([])
+    case ["screenshot", *args] if args in ([], ["--annotate"]):
+        screenshot(bool(args))
+    case ["shell", *args] if args:
+        script = pathlib.Path(__file__).resolve().parent / "caelestia-gnome"
+        os.execv(script, [str(script), "ipc", "call", *args])
     case ["record", "start", *args]:
         start(args)
     case ["record", "stop"]:

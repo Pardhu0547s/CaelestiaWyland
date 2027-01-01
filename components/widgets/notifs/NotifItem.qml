@@ -132,7 +132,7 @@ StyledRect {
             animate: root.ready
             textFormat: Text.RichText
             text: CUtils.elideMarkdown(root.modelData.body, font, root.width - root.compactBodyOffset)
-            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
+            color: root.critical ? Colours.palette.secondary : Colours.palette.onSurfaceVariant
         }
 
         Behavior on anchors.leftMargin {
@@ -181,7 +181,7 @@ StyledRect {
         sourceComponent: StyledText {
             animate: true
             text: Tr.trMarked(root.modelData.timeStr)
-            color: root.critical ? Colours.palette.secondary : Colours.palette.outline
+            color: root.critical ? Colours.palette.secondary : Colours.palette.onSurfaceVariant
             font: Tokens.font.body.small
         }
 
@@ -211,6 +211,16 @@ StyledRect {
         Anim {}
     }
 
+    // Markdown text ignores linkColor and falls back to dark blue, so colour each link itself
+    function colourLinks(body: string, colour: color): string {
+        const style = `style="color:${colour}"`;
+        return body.replace(/<a\s[^>]*>[\s\S]*?<\/a>|<[^>]+>|\[([^\]\n]+)\]\((https?:\/\/[^\s)"]+)\)|https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;:!?]/g, (match, label, url) => {
+            if (match.startsWith("<")) // Other tags have no <a to replace, so they stay as they are
+                return match.replace(/^<a\s/, `<a ${style} `);
+            return `<a ${style} href="${url ?? match}">${label ?? match}</a>`;
+        });
+    }
+
     component ExpandedBody: ColumnLayout {
         readonly property alias body: bodyText
 
@@ -222,8 +232,8 @@ StyledRect {
             Layout.fillWidth: true
             animate: root.ready
             textFormat: Text.MarkdownText
-            text: root.modelData.body.replace(/(.)\n(?!\n)/g, "$1\n\n") || Tr.tr("No body here! :/")
-            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
+            text: root.colourLinks(root.modelData.body.replace(/(.)\n(?!\n)/g, "$1\n\n"), Colours.palette.primary) || Tr.tr("No body here! :/")
+            color: root.critical ? Colours.palette.secondary : Colours.palette.onSurfaceVariant
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
 
             onLinkActivated: link => {

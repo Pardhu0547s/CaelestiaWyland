@@ -26,7 +26,7 @@ StyledWindow {
 
     readonly property HyprlandMonitor monitor: Hypr.monitorFor(screen)
     readonly property HyprlandWorkspace specialWs: Hypr.specialWorkspaceFor(monitor)
-    readonly property bool hasFullscreenOnNormalWs: Hypr.hasFullscreenWindowOnWs(monitor?.activeWorkspace)
+    readonly property bool hasFullscreenOnNormalWs: Hypr.hasFullscreenWindowOnWs(monitor?.activeWorkspace, monitor)
     readonly property bool hasFullscreen: Hypr.hasFullscreenWindow(monitor)
 
     property real fsTransitionProg: hasFullscreen ? 1 : 0
@@ -110,7 +110,7 @@ StyledWindow {
         active: {
             const s = root.screenState;
             const conf = root.contentItem.Config;
-            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
+            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled && (!conf.sidebar.showOnHover || interactions.sidebarShortcutActive)))
                 return true;
             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
                 return true;
@@ -194,6 +194,9 @@ StyledWindow {
             }
             launcher.transform: Matrix4x4 {
                 matrix: blobs.launcher.deformMatrix
+            }
+            dock.transform: Matrix4x4 {
+                matrix: blobs.dock.deformMatrix
             }
             session.transform: Matrix4x4 {
                 matrix: blobs.session.deformMatrix

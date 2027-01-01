@@ -140,6 +140,28 @@ Scope {
     }
 
     InternalIpc.Handler {
+        // Opens the launcher with the given text, for example ">clip "
+        function search(text: string): void {
+            if (root.hasFullscreen)
+                return;
+            const screenState = ShellState.forActive();
+            screenState.launcherQuery = text;
+            screenState.launcher = true;
+        }
+
+        target: "launcher"
+    }
+
+    InternalIpc.Handler {
+        // GNOME's own style, which the extension keeps the same
+        function setMode(mode: string): void {
+            Colours.setMode(mode === "light" ? ColoursImpl.Light : ColoursImpl.Dark);
+        }
+
+        target: "colours"
+    }
+
+    InternalIpc.Handler {
         function open(): void {
             WindowFactory.create();
         }

@@ -5,6 +5,8 @@
 #include <qfile.h>
 #include <qregularexpression.h>
 
+#include <algorithm>
+
 #include "config/rootnodes.hpp"
 #include "config/serviceconfig.hpp"
 #include "sensorslib.hpp"
@@ -14,6 +16,8 @@ namespace caelestia::shell::services {
 using Qt::StringLiterals::operator""_s;
 
 namespace {
+
+constexpr QLatin1StringView k_asleepFile("/rc6_residency_ms");
 
 QStringList gpuBusyFiles() {
     static const QRegularExpression k_cardRe(u"^card\\d+$"_s);
@@ -28,6 +32,14 @@ QStringList gpuBusyFiles() {
         const QString busy = path + u"/device/gpu_busy_percent"_s;
         if (QFile::exists(busy)) {
             files << busy;
+            continue;
+        }
+        // Intel has no such file, but tells how long each part of the GPU was asleep
+        for (const auto& gt : QDir(path + u"/gt"_s).entryInfoList({ u"gt*"_s }, QDir::Dirs)) {
+            const QString asleep = gt.filePath() + k_asleepFile;
+            if (QFile::exists(asleep)) {
+                files << asleep;
+            }
         }
     }
     return files;
@@ -309,6 +321,8 @@ void Gpu::runProcess(const QString& program, const QStringList& args, std::funct
 void Gpu::readGenericUsage() {
     qreal sum = 0.0;
     int count = 0;
+    qreal awake = -1.0; // Of the busiest part
+    const qint64 elapsed = m_asleepTimer.isValid() ? m_asleepTimer.restart() : (m_asleepTimer.start(), 0);
     for (const QString& path : std::as_const(m_busyFiles)) {
         QFile f(path);
         if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -317,10 +331,20 @@ void Gpu::readGenericUsage() {
         bool ok = false;
         const qreal v = f.readAll().trimmed().toDouble(&ok);
         f.close();
-        if (ok) {
+        if (ok && path.endsWith(k_asleepFile)) {
+            const auto before = m_asleep.constFind(path);
+            if (before != m_asleep.constEnd() && elapsed > 0) {
+                awake = std::max(awake, std::clamp(1.0 - (v - *before) / static_cast<qreal>(elapsed), 0.0, 1.0));
+            }
+            m_asleep.insert(path, v);
+        } else if (ok) {
             sum += v;
             ++count;
         }
+    }
+    if (awake >= 0.0) {
+        sum += awake * 100.0;
+        ++count;
     }
     const qreal newPerc = count > 0 ? sum / count / 100.0 : 0.0;
     if (std::abs(newPerc - m_percentage) > 0.0001) {

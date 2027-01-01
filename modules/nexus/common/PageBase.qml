@@ -24,10 +24,16 @@ ColumnLayout {
 
     MouseArea { // Prevent clicks from reaching flickable
         z: 1
+        Layout.fillWidth: true
+        Layout.rightMargin: root.nState.isWindow ? Tokens.padding.extraLargeIncreased : 0 // For the close button
         implicitWidth: header.implicitWidth
         implicitHeight: header.implicitHeight - Layout.bottomMargin
         Layout.bottomMargin: -flickable.topMargin // Extra height to block clicks on flickable top margin
         onClicked: focus = true
+        onPositionChanged: event => {
+            if (pressed && root.nState.isWindow)
+                root.nState.moveWindow();
+        }
 
         RowLayout {
             id: header

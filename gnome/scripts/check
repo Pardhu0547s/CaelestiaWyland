@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Tells whether Caelestia is set up and working in this GNOME session. Changes nothing.
+repo=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+uuid=caelestia-gnome@caelestia-dots.github.io
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+config=${XDG_CONFIG_HOME:-$HOME/.config}/caelestia
+bridge_file=$repo/gnome/bridge/target/release/caelestia-gnome-bridge
+bad=0
+good() { echo "  ok    $1"; }
+note() { echo "  note  $1"; }
+fail() { echo "  BAD   $1"; bad=$((bad + 1)); }
+check() { local what=$1; shift; if "$@" > /dev/null 2>&1; then good "$what"; else fail "$what"; fi; }
+
+echo "Installation"
+version=$(gnome-shell --version | grep -oE '[0-9]+' | head -1)
+check "the extension supports GNOME $version" grep -q "\"$version\"" "$repo/gnome/extension/metadata.json"
+check "the extension is the one of this project" test "$(readlink -f "$data/gnome-shell/extensions/$uuid")" = "$repo/gnome/extension"
+for f in "$bridge_file" "$repo"/.gnome/root/usr/bin/{qs,cliphist,brightnessctl} "$repo"/.gnome/bin/{hyprctl,caelestia,wl-copy}; do
+    [[ -x $f ]] || fail "missing, run gnome/scripts/build: ${f#"$repo/"}"
+done
+for f in "$config"/*.json; do
+    [[ ! -e $f ]] || check "$(basename "$f") can be read" python3 -Im json.tool "$f"
+done
+login=/usr/share/gnome-shell/extensions/caelestia-login@caelestia-dots.github.io
+if [[ -d $login ]]; then
+    check "the login screen matches the project (if not: sudo gnome/scripts/login-screen install)" \
+        cmp -s "$repo/gnome/login/extension.js" "$login/extension.js"
+fi
+
+echo "This session"
+check "GNOME on Wayland" test "${XDG_SESSION_TYPE-}" = wayland
+[[ $(gsettings get org.gnome.shell disable-user-extensions) != true ]] ||
+    fail "GNOME turned all extensions off: gsettings set org.gnome.shell disable-user-extensions false"
+check "the extension is on" bash -c "LC_ALL=C gnome-extensions info $uuid | grep -q 'State: ACTIVE'"
+bridge=$(pgrep -U "$UID" -of "^$bridge_file -- ")
+check "the bridge is running" test -n "$bridge"
+if [[ -n $bridge ]]; then
+    check "the shell answers" timeout 5 "$repo/gnome/scripts/caelestia-gnome" ipc call drawers isOpen launcher
+    owner=$(gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus \
+        -m org.freedesktop.DBus.GetConnectionUnixProcessID org.freedesktop.Notifications 2> /dev/null | grep -oE '[0-9]+' | tail -1)
+    check "Caelestia shows the notifications" test "$(ps -o ppid= -p "${owner:-0}" | tr -d ' ')" = "$bridge"
+    started=$(date -d "$(ps -o lstart= -p "$bridge")" +%s)
+    newest=$(stat -c %Y "$bridge_file" "$repo"/gnome/extension/*.js | sort -n | tail -1)
+    if ((newest > started)); then note "there is a newer version: log out and back in to use it"; else good "this is the newest version"; fi
+    shell=$(pgrep -U "$UID" -xo gnome-shell)
+    problems=$(journalctl -b --no-pager "_PID=$shell" --since "@$started" 2> /dev/null | grep -cE 'JS ERROR.*caelestia|caelestia-gnome:')
+    if ((problems == 0)); then good "no errors from the extension"; else note "$problems messages from the extension: journalctl -b | grep caelestia-gnome:"; fi
+fi
+echo
+if ((bad == 0)); then echo "Everything is fine."; else echo "$bad problems."; exit 1; fi

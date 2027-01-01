@@ -29,7 +29,7 @@ StyledListView {
     function stateForText(text: string): string {
         const prefix = GlobalConfig.launcher.actionPrefix;
         if (text.startsWith(prefix)) {
-            for (const action of ["calc", "scheme"])
+            for (const action of ["calc", "scheme", "clip", "emoji"])
                 if (text.startsWith(`${prefix}${action} `))
                     return action;
 
@@ -47,6 +47,10 @@ StyledListView {
             return [0];
         case "scheme":
             return Schemes.query(text);
+        case "clip":
+            return Clipboard.query(text);
+        case "emoji":
+            return Emojis.query(text);
         default:
             return Apps.search(text);
         }
@@ -82,6 +86,13 @@ StyledListView {
 
     state: screenState.launcher ? requestedState : displayState
 
+    onRequestedStateChanged: {
+        if (requestedState === "clip")
+            Clipboard.reload();
+        else if (requestedState === "emoji")
+            Emojis.load();
+    }
+
     Component.onCompleted: displayText = search.text
 
     states: [
@@ -111,6 +122,20 @@ StyledListView {
 
             PropertyChanges {
                 root.delegate: schemeItem
+            }
+        },
+        State {
+            name: "clip"
+
+            PropertyChanges {
+                root.delegate: actionItem
+            }
+        },
+        State {
+            name: "emoji"
+
+            PropertyChanges {
+                root.delegate: actionItem
             }
         }
     ]

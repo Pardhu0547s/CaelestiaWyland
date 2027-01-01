@@ -9,6 +9,7 @@ Item {
     id: root
 
     required property ScreenState screenState
+    property bool aboveUtilities: true
     readonly property Props props: Props {}
 
     readonly property bool shouldBeActive: screenState.sidebar && Config.sidebar.enabled
@@ -31,7 +32,7 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: Tokens.padding.large
         anchors.margins: CUtils.clamp(anchors.leftMargin - Config.border.thickness, 0, anchors.leftMargin)
-        anchors.bottomMargin: 0
+        anchors.bottomMargin: root.aboveUtilities ? 0 : anchors.margins
 
         active: root.shouldBeActive || root.visible
 
@@ -39,6 +40,7 @@ Item {
             implicitWidth: Tokens.sizes.sidebar.width - content.anchors.leftMargin - content.anchors.margins
             props: root.props
             screenState: root.screenState
+            aboveUtilities: root.aboveUtilities
         }
     }
 }

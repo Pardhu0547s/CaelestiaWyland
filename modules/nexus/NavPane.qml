@@ -37,8 +37,33 @@ ColumnLayout {
         Binding {
             target: root.nState
             property: "searchOpen"
-            value: searchField.text.length > 0
+            value: searchField.text.trim().length > 0
         }
+
+        Binding {
+            target: root.nState
+            property: "searchText"
+            value: searchField.text.trim()
+        }
+
+        Connections {
+            function onSearchCleared(): void {
+                searchField.text = "";
+            }
+
+            target: root.nState
+        }
+
+        onAccepted: results.openFirst()
+    }
+
+    SearchResults {
+        id: results
+
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: root.nState.searchOpen
+        nState: root.nState
     }
 
     NavLocations {
@@ -46,6 +71,7 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.topMargin: -topMargin
         Layout.bottomMargin: -bottomMargin
+        visible: !root.nState.searchOpen
         nState: root.nState
     }
 }

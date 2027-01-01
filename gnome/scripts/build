@@ -11,7 +11,8 @@ mkdir -p "$work"/{rpms,src,root,bin} "$usr/share/fonts/caelestia" "$lib/qt6/qml"
 
 packages=(aubio-lib aubio-devel brightnessctl libqalculate libqalculate-devel lm_sensors-libs
     lm_sensors-devel ddcutil iniparser iniparser-devel google-rubik-fonts qt6-qtimageformats
-    qt6-qtmultimedia-devel ffmpeg-devel tomlplusplus tomlplusplus-devel mpfr-devel gmp-devel swappy)
+    qt6-qtmultimedia-devel ffmpeg-devel tomlplusplus tomlplusplus-devel mpfr-devel gmp-devel swappy cliphist
+    cldr-emoji-annotation)
 missing=()
 for p in "${packages[@]}"; do
     compgen -G "$work/rpms/$p-[0-9]*.rpm" > /dev/null || missing+=("$p")
@@ -107,5 +108,6 @@ XML
 cargo build --release --manifest-path "$repo/gnome/bridge/Cargo.toml"
 ln -sfn "$repo/gnome/bridge/target/release/caelestia-gnome-bridge" "$work/bin/hyprctl"
 ln -sfn "$repo/gnome/scripts/caelestia" "$work/bin/caelestia"
+ln -sfn "$repo/gnome/scripts/wl-copy" "$work/bin/wl-copy"
 glib-compile-schemas --strict "$repo/gnome/extension/schemas"
 echo "done; next: gnome/scripts/install"

@@ -52,7 +52,7 @@ ButtonRow {
         icon: copyTimer.running ? "inventory" : "content_copy"
         padding: Tokens.padding.extraSmall
         onClicked: {
-            Quickshell.clipboardText = root.notif.body;
+            Quickshell.execDetached(["wl-copy", "--", root.notif.body]); // Works without keyboard focus, which popups do not have
             copyTimer.restart();
         }
         label.animate: true

@@ -24,7 +24,7 @@ if [[ ${2-} != inner ]]; then
     for name in passwd fprint howdy visage; do echo "auth required pam_deny.so" > "$dir/shell/assets/pam.d/$name"; done
     printf '%s\n' "auth [success=1 default=ignore] pam_exec.so quiet expose_authtok $dir/check-password" \
         "auth requisite pam_deny.so" "auth required pam_permit.so" > "$dir/shell/assets/pam.d/passwd"
-    if [[ -n ${EXTRA_EXTENSION-} ]]; then
+    if [[ -n ${EXTRA_EXTENSION-} && ! -e /usr/share/gnome-shell/extensions/$EXTRA_EXTENSION ]]; then
         ln -sfn "$HOME/.local/share/gnome-shell/extensions/$EXTRA_EXTENSION" "$dir/data/gnome-shell/extensions/"
     fi
     ln -sfn "$repo/gnome/login" "$dir/data/gnome-shell/extensions/caelestia-login@caelestia-dots.github.io"

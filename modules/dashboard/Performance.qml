@@ -95,11 +95,16 @@ Item {
                         label: Tr.tr("GPU")
                         subLabel: Gpu.name || (Gpu.detecting ? Tr.tr("Detecting GPU...") : Tr.trCtx("None", "GPU name"))
                         usage: Gpu.percentage
-                        temperature: Gpu.temperature
+                        // Graphics inside the processor have no sensor of their own
+                        temperature: Gpu.temperature || Cpu.temperature
                         accent: Colours.palette.secondary
 
                         ServiceRef {
                             service: Gpu
+                        }
+
+                        ServiceRef {
+                            service: Cpu
                         }
                     }
                 }

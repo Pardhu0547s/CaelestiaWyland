@@ -16,13 +16,12 @@ QtObject {
         },
 
         // Connectivity
-        // TODO
-        // {
-        //     label: Tr.tr("Display"),
-        //     icon: "monitor",
-        //     description: Tr.tr("Output configuration"),
-        //     category: "connectivity"
-        // },
+        {
+            label: Tr.tr("Display"),
+            icon: "monitor",
+            description: Tr.tr("Brightness, night light"),
+            category: "connectivity"
+        },
         {
             label: Tr.tr("Network"),
             icon: "wifi",
@@ -51,9 +50,9 @@ QtObject {
             category: "system"
         },
         {
-            label: Tr.tr("Plugins"),
+            label: Tr.tr("Extensions"),
             icon: "extension",
-            description: Tr.tr("Manage plugins"),
+            description: Tr.tr("Turn GNOME extensions on or off"),
             category: "system"
         },
 
