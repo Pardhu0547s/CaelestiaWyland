@@ -195,7 +195,7 @@ index 28cba79..03e6b54 100644
                  absY: clockLoader.y
              }
 diff --git a/modules/background/DesktopClock.qml b/modules/background/DesktopClock.qml
-index 02cf9e6..65048e2 100644
+index 02cf9e6..2f879e8 100644
 --- a/modules/background/DesktopClock.qml
 +++ b/modules/background/DesktopClock.qml
 @@ -6,6 +6,7 @@ import QtQuick.Layouts
@@ -215,7 +215,7 @@ index 02cf9e6..65048e2 100644
      required property real absX
      required property real absY
  
-@@ -21,10 +24,214 @@ Item {
+@@ -21,10 +24,222 @@ Item {
      readonly property bool bgEnabled: Config.background.desktopClock.background.enabled
      readonly property bool blurEnabled: bgEnabled && Config.background.desktopClock.background.blur && !RuntimeState.gameMode
      readonly property bool invertColors: Config.background.desktopClock.invertColors
@@ -234,12 +234,13 @@ index 02cf9e6..65048e2 100644
 +    property real brighter: 0
 +    readonly property var range: withWaves(darkest, brightest)
 +    readonly property var most: withWaves(darker, brighter)
-+    // Neither dark nor bright text can be read on all of it, so bright letters get a thin dark edge
++    // Neither dark nor bright text can be read on all of it, so the letters get a thin edge.
++    // Bright ones look better unless nearly all of it is bright
 +    readonly property bool mixed: !bgEnabled && (extremes[0] + 0.05) / 0.05 < 4.5 && 1.05 / (extremes[1] + 0.05) < 4.5
 +    readonly property var extremes: withWaves(lowest, highest)
 +    readonly property color edge: fromLch(onBright ? 0.97 : 0.2, 0.07, toLch(Colours.palette.primary)[2])
 +    // Dark text where most of the wallpaper behind it is bright, and bright text elsewhere
-+    readonly property bool onBright: (bgEnabled ? light : !mixed && (most[0] + 0.05) / 0.05 > 1.05 / (most[1] + 0.05)) !== invertColors
++    readonly property bool onBright: (bgEnabled ? light : mixed ? darker > 0.42 : (most[0] + 0.05) / 0.05 > 1.05 / (most[1] + 0.05)) !== invertColors
 +    readonly property bool useContainers: light !== onBright
 +    readonly property color safePrimary: readable(useContainers ? Colours.palette.primaryContainer : Colours.palette.primary)
 +    // The secondary colour of the theme is nearly grey
@@ -423,6 +424,13 @@ index 02cf9e6..65048e2 100644
 +        target: Wallpapers
 +    }
 +
++    Timer {
++        running: root.visible && PersistentState.wallpaperPlaying && /\.(gif|apng|mp4|mkv|webm|mov|avi|m4v)$/i.test(Wallpapers.current)
++        repeat: true
++        interval: 3000
++        onTriggered: root.look()
++    }
++
 +    // Wallpapers can move
 +    Connections {
 +        function onMinuteStrChanged(): void {
@@ -434,7 +442,7 @@ index 02cf9e6..65048e2 100644
  
      implicitWidth: layout.implicitWidth + (Tokens.padding.large * 4 * root.clockScale)
      implicitHeight: layout.implicitHeight + (Tokens.padding.extraLargeIncreased * root.clockScale)
-@@ -37,9 +244,9 @@ Item {
+@@ -37,9 +252,9 @@ Item {
          layer.enabled: Config.background.desktopClock.shadow.enabled
          layer.effect: MultiEffect {
              shadowEnabled: true
@@ -447,7 +455,7 @@ index 02cf9e6..65048e2 100644
          }
  
          Loader {
-@@ -86,12 +293,16 @@ Item {
+@@ -86,12 +301,16 @@ Item {
                      text: Time.hourStr
                      font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * 3 * root.clockScale).weight(Font.Bold).build()
                      color: root.safePrimary
@@ -464,7 +472,7 @@ index 02cf9e6..65048e2 100644
                      opacity: 0.8
                      Layout.topMargin: -Tokens.padding.large * 1.5 * root.clockScale
                  }
-@@ -100,6 +311,8 @@ Item {
+@@ -100,6 +319,8 @@ Item {
                      text: Time.minuteStr
                      font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * 3 * root.clockScale).weight(Font.Bold).build()
                      color: root.safeSecondary
@@ -473,7 +481,7 @@ index 02cf9e6..65048e2 100644
                  }
  
                  Loader {
-@@ -114,6 +327,8 @@ Item {
+@@ -114,6 +335,8 @@ Item {
                          text: Time.amPmStr
                          font: Tokens.font.clock.size(Tokens.font.title.medium.pointSize * root.clockScale).build()
                          color: root.safeSecondary
@@ -482,7 +490,7 @@ index 02cf9e6..65048e2 100644
                      }
                  }
              }
-@@ -135,18 +350,24 @@ Item {
+@@ -135,18 +358,24 @@ Item {
                      text: Time.format("MMMM").toUpperCase()
                      font: Tokens.font.clock.size(Tokens.font.title.medium.pointSize * root.clockScale).letterSpacing(4).weight(Font.Bold).build()
                      color: root.safeSecondary

@@ -67,6 +67,14 @@ try:
             print(f"      contrast {last[-1]}")
             if name in ("red", "blue"):
                 check("and keeps the wallpaper's colour", lambda: tint(f"{name}-{mode}") > 25)
+    scheme = lambda: json.loads((dir / "home/.local/state/caelestia/scheme.json").read_text())
+    clear = dir / "clear.png"
+    empty = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 64, 64); empty.fill(0); empty.savev(str(clear), "png", [], [])
+    out("caelestia", "wallpaper", "set", str(files["red"])); time.sleep(1.5); before = scheme()["colours"]["primary"]
+    out("caelestia", "wallpaper", "set", str(clear)); time.sleep(1.5)
+    check("a wallpaper without any colour keeps the theme", lambda: [scheme()["name"], scheme()["colours"]["primary"]], ["dynamic", before])
+    out("caelestia", "wallpaper", "set", str(files["blue"]))
+    check("and the next one changes it again", lambda: scheme()["colours"]["primary"] != before)
 finally:
     finish(session)
 report()
