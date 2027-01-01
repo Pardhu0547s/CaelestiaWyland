@@ -1,3 +1,17 @@
+diff --git a/assets/ubuntu.svg b/assets/ubuntu.svg
+new file mode 100644
+index 0000000..12885a4
+--- /dev/null
++++ b/assets/ubuntu.svg
+@@ -0,0 +1,8 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="3.5 4.2 24.4 24.4" fill="#fff">
++    <circle cx="7.18" cy="15.82" r="3.35"/>
++    <circle cx="21.1" cy="8.48" r="3.35"/>
++    <path d="M14.73,24.42a8.08,8.08,0,0,1-5.55-4.25,4.83,4.83,0,0,1-2.85.35,10.87,10.87,0,0,0,7.85,6.58,11,11,0,0,0,2.37.25,4.71,4.71,0,0,1-1-2.8A2.89,2.89,0,0,1,14.73,24.42Z"/>
++    <circle cx="20.35" cy="24.45" r="3.35"/>
++    <path d="M25,23.23a11,11,0,0,0,.55-12.83,4.85,4.85,0,0,1-1.88,2.2,8.22,8.22,0,0,1,.78,5.55,8.08,8.08,0,0,1-1.05,2.6A4.58,4.58,0,0,1,25,23.23Z"/>
++    <path d="M6.9,11h.25a4.65,4.65,0,0,1,1,.1,4.84,4.84,0,0,1,1.52.63,8.12,8.12,0,0,1,6.58-3.52,6.42,6.42,0,0,1,.1-.75,4.63,4.63,0,0,1,.92-1.95A11,11,0,0,0,6.9,11Z"/>
++</svg>
 diff --git a/components/WindowFrame.qml b/components/WindowFrame.qml
 new file mode 100644
 index 0000000..3e0c929
@@ -259,6 +273,19 @@ index 02cf9e6..e271d07 100644
              shadowOpacity: Config.background.desktopClock.shadow.opacity
              shadowBlur: Config.background.desktopClock.shadow.blur
          }
+diff --git a/modules/bar/components/OsIcon.qml b/modules/bar/components/OsIcon.qml
+index 6ab5468..7125b53 100644
+--- a/modules/bar/components/OsIcon.qml
++++ b/modules/bar/components/OsIcon.qml
+@@ -41,7 +41,7 @@ Item {
+ 
+         ColouredIcon {
+             source: SysInfo.osLogo
+-            implicitSize: Math.round(Tokens.font.body.large.pointSize * 1.2)
++            implicitSize: Math.round(Tokens.font.body.large.pointSize * 1.5)
+             colour: Colours.palette.tertiary
+         }
+     }
 diff --git a/modules/bar/popouts/WirelessPassword.qml b/modules/bar/popouts/WirelessPassword.qml
 index 01d3040..725c81e 100644
 --- a/modules/bar/popouts/WirelessPassword.qml
@@ -1744,3 +1771,17 @@ index 0000000..85bc453
 +        }
 +    }
 +}
+diff --git a/utils/SysInfo.qml b/utils/SysInfo.qml
+index 23e4189..b1c92c0 100644
+--- a/utils/SysInfo.qml
++++ b/utils/SysInfo.qml
+@@ -68,7 +68,8 @@ Singleton {
+                 root.osLogo = Quickshell.iconPath(GlobalConfig.general.logo, true) || "file://" + Paths.absolutePath(GlobalConfig.general.logo);
+                 root.isDefaultLogo = false;
+             } else if (logo) {
+-                root.osLogo = logo;
++                // Ubuntu's own file has a square behind the logo, which would be coloured as well
++                root.osLogo = fd("LOGO") === "ubuntu-logo" ? Qt.resolvedUrl(`${Quickshell.shellDir}/assets/ubuntu.svg`) : logo;
+                 root.isDefaultLogo = false;
+             }
+         }
