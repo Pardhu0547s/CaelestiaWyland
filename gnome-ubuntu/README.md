@@ -112,6 +112,10 @@ gnome-extensions enable caelestia-gnome@local
 
 This checks the install and the running session, and changes nothing. Run it after a restart or an update.
 
+If Caelestia is gone after logging in, GNOME may have turned all extensions off. It does that when it does not
+close properly within a minute of logging in. Turn them on again with
+`gsettings set org.gnome.shell disable-user-extensions false`.
+
 ## Lock screen
 
 GNOME locks the session and stays in charge of it. Caelestia's lock screen is drawn on top, checks the

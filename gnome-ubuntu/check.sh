@@ -19,6 +19,10 @@ echo "Session"
 check "GNOME on Wayland" test "${XDG_SESSION_TYPE-wayland}" = wayland
 version=$(gnome-shell --version | grep -oE '[0-9]+' | head -1)
 check "the extension supports GNOME $version" grep -q "\"$version\"" "$ext/metadata.json"
+if [[ $(gsettings get org.gnome.shell disable-user-extensions) == true ]]; then
+    # GNOME does this when it does not close properly within a minute of logging in
+    fail "GNOME has turned all extensions off: gsettings set org.gnome.shell disable-user-extensions false"
+fi
 check "the extension is on" bash -c "gnome-extensions info $uuid | grep -q 'State: ACTIVE'"
 check "Quickshell starts (if not, run build.sh quickshell plugin)" "$HOME/.local/bin/quickshell" --version
 bridge=$(pgrep -U "$UID" -of "^$lib/caelestia-gnome-bridge ")
@@ -64,7 +68,8 @@ if [[ -n $bridge ]]; then
     errors=$(grep -cE '^ *(ERROR|FATAL)' <<< "$log")
     if [[ $errors -eq 0 ]]; then good "no errors from the shell"; else fail "$errors errors from the shell: quickshell log -c caelestia"; fi
     journal=$(journalctl -b --no-pager "_PID=$(pgrep -U "$UID" -xo gnome-shell)" 2> /dev/null)
-    problems=$(grep -cE 'JS ERROR|Caelestia:' <<< "$journal")
+    # GNOME's own dash logs the error left out here, without Caelestia, too
+    problems=$(grep -cE 'JS ERROR|Caelestia:' <<< "$(grep -v 'firstIcon.icon is null' <<< "$journal")")
     if [[ $problems -eq 0 ]]; then good "no errors from the extension"; else fail "$problems lines about errors: journalctl -b | grep -E 'JS ERROR|Caelestia:'"; fi
     weather=$(grep 'services.weather' <<< "$log" | tail -1)
     [[ -z $weather ]] || note "weather, last problem: ${weather#*: }"
