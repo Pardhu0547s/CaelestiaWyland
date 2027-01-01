@@ -47,6 +47,8 @@ def check(name, probe, want=True, timeout=6):
         if time.time() > end:
             failures += 1
             print(f"FAIL  {name}: got {got!r}, want {want!r}")
+            if watchers_left() < 3:
+                print("      no file watchers are left, which alone can cause this: run fewer tests at once")
             return False
         time.sleep(0.15)
 
