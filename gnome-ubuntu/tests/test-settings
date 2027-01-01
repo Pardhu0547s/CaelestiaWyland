@@ -30,9 +30,21 @@ try:
     check("night light is off", night, "false")
     click(X + WW - 70, Y + 335)
     check("the switch turns it on", night, "true")
-    out("gsettings", "set", *NIGHT, "false"); time.sleep(1)
-    click(X + WW - 70, Y + 335)
-    check("it follows changes made in GNOME", night, "true")
+    # The colour of the switch tells what it shows
+    def shown():
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        subprocess.run([here / "test-shot", dir, dir / "switch.png"])
+        p = GdkPixbuf.Pixbuf.new_from_file(str(dir / "switch.png"))
+        at = (Y + 335) * p.get_rowstride() + (X + WW - 92) * p.get_n_channels()
+        return tuple(p.get_pixels()[at:at + 3])
+    time.sleep(1); on = shown(); began = time.time()
+    out("gsettings", "set", *NIGHT, "false")
+    check("it goes off when GNOME turns it off", lambda: shown() != on)
+    print(f"      after {time.time() - began:.1f} s")
+    time.sleep(0.5); click(X + WW - 70, Y + 335)
+    check("and the next click turns it on again", night, "true")
     search("dark", "Wallpaper & style")
     search("location", "Language & region")
     click(X + WW - 174, Y + 308); time.sleep(0.3); type_text("chennai"); key(0xff0d)

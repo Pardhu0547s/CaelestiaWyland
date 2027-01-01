@@ -105,7 +105,20 @@ def colours(png, x1, x2):
                 found.append(c)
     return found
 
+def watchers_left():
+    """Each session needs about 35 of the 128 file watchers a user may have. Without them, settings
+    and wallpapers changed from outside go unnoticed."""
+    used = 0
+    for fd in pathlib.Path("/proc").glob("[0-9]*/fd/*"):
+        try:
+            used += os.readlink(fd) == "anon_inode:inotify"
+        except OSError:
+            pass
+    return int(pathlib.Path("/proc/sys/fs/inotify/max_user_instances").read_text()) - used
+
 def start():
+    if watchers_left() < 35:
+        sys.exit("too few file watchers left: run fewer tests at once, or close some apps")
     dir.mkdir(parents=True, exist_ok=True)
     return subprocess.Popen([here / "session", dir], start_new_session=True,
                             stdout=(dir / "session.log").open("w"), stderr=subprocess.STDOUT)

@@ -154,7 +154,7 @@ Ctrl+Alt+F3, log in and run it with `--uninstall`.
 ## Tests
 
 `cargo test` in `caelestia-gnome-bridge`, and the scripts in `tests/`, which use a separate desktop and a fake
-password (they need the `dbus-daemon` package):
+password (they need the `dbus-daemon` package). Run one at a time, as they share a limit on file watchers:
 
 ```sh
 ./gnome-ubuntu/tests/test-lock
