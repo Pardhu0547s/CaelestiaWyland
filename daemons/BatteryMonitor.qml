@@ -4,7 +4,6 @@ import Quickshell.Services.UPower
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Services
 
 Scope {
     id: root

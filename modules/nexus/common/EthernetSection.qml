@@ -30,7 +30,7 @@ ColumnLayout {
             Nmcli.getEthernetInterfaces(() => {});
             if (Nmcli.activeEthernet) {
                 Nmcli.getEthernetDeviceDetails(Nmcli.activeEthernet.iface, () => {});
-                Nmcli.getEthernetDataUsage(Nmcli.activeEthernet.iface, () => {});
+                Nmcli.getEthernetDataUsage(Nmcli.activeEthernet.iface);
                 Nmcli.getEthernetSpeed(Nmcli.activeEthernet.iface);
             }
         }

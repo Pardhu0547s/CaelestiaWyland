@@ -375,7 +375,10 @@ export default class CaelestiaExtension extends Extension {
             this._setBrightness(m.monitor, m.value);
             break;
         case 'preview':
-            this._preview(m.id).catch(() => '').then(text => this._send({t: 'answer', ask: m.ask, text}));
+            this._preview(m.id).catch(e => {
+                console.warn(`Caelestia: no preview of a window: ${e.message}`);
+                return '';
+            }).then(text => this._send({t: 'answer', ask: m.ask, text}));
             break;
         case 'capture':
             this._capture(m.monitor).catch(e => {

@@ -15,7 +15,7 @@ mod proxy;
 
 use hypr::Hypr;
 use layers::Layers;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -223,5 +223,4 @@ fn main() {
         let _ = c.wait();
     }
     hypr.cleanup();
-    to_extension(&json!({"t": "bye"}));
 }

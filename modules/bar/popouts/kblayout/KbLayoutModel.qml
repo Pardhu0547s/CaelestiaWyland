@@ -172,7 +172,9 @@ Item {
                         fetchActiveLayouts.running = true;
                         return;
                     }
-                } catch (e) {}
+                } catch (e) {
+                    console.warn(`Unable to read the keyboard layouts: ${e}`);
+                }
                 fetchLayoutsFromDevices.running = true;
             }
         }
@@ -190,7 +192,9 @@ Item {
                     const raw = (kb?.layout || "").trim();
                     if (raw.length)
                         model._setLayouts(raw);
-                } catch (e) {}
+                } catch (e) {
+                    console.warn(`Unable to read the keyboard layouts: ${e}`);
+                }
                 fetchActiveLayouts.running = true;
             }
         }
@@ -210,6 +214,7 @@ Item {
                     model.activeIndex = idx >= 0 ? idx : -1;
                     model.activeLabel = (idx >= 0 && idx < layoutsModel.count) ? layoutsModel.get(idx).label : "";
                 } catch (e) {
+                    console.warn(`Unable to read the active keyboard layout: ${e}`);
                     model.activeIndex = -1;
                     model.activeLabel = "";
                 }

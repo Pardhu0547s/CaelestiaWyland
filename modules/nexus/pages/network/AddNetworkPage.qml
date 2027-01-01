@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
@@ -11,15 +12,19 @@ import qs.services
 import qs.modules.nexus.common
 
 // Sub-page for manually adding a (typically hidden) Wi-Fi network. Reached from
-// the "Add network" row on NetworkPage via nState.openSubPage.
+// the "Add network" row on NetworkPage via nState.openSubPage. Also asks for the password
+// of a network from the list, when nState.passwordSsid names one.
 PageBase {
     id: root
 
     // Security model: index 0 = none, 1 = WPA/WPA2/WPA3 personal.
     readonly property bool secured: securitySelect.active !== noneItem
+    property string knownSsid
     property bool connecting: false
     property bool failed: false
     property bool success: false
+    // The network this page saved, which is removed again if it cannot be reached
+    property string created
 
     function submit(): void {
         const ssid = ssidField.text.trim();
@@ -36,6 +41,8 @@ PageBase {
 
         root.failed = false;
         root.connecting = true;
+        if (!Nmcli.hasSavedProfile(ssid))
+            root.created = ssid;
 
         Nmcli.addHiddenNetwork(ssid, root.secured ? passwordField.text : "", root.secured ? "wpa" : "none", hiddenToggle.checked, result => {
             root.connecting = false;
@@ -46,14 +53,34 @@ PageBase {
                 root.failed = true;
                 if (root.secured)
                     passwordField.isError = true;
-                // Clean up the half-created profile so a retry starts fresh.
-                Nmcli.forgetNetwork(ssid);
+                root.forgetCreated();
             }
         });
     }
 
-    title: Tr.tr("Add network")
+    // Never touches a network that was saved before
+    function forgetCreated(): void {
+        if (created)
+            Nmcli.forgetNetwork(created);
+        created = "";
+    }
+
+    title: knownSsid || Tr.tr("Add network")
     isSubPage: true
+
+    Component.onCompleted: {
+        knownSsid = nState.passwordSsid;
+        nState.passwordSsid = "";
+        if (knownSsid) {
+            ssidField.text = knownSsid;
+            hiddenToggle.checked = false;
+        }
+    }
+
+    StackView.onActivated: {
+        if (knownSsid)
+            passwordField.forceActiveFocus();
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -63,12 +90,8 @@ PageBase {
 
         Connections {
             function onSubPageClosed(): void {
-                if (root.success)
-                    return;
-
-                const ssid = ssidField.text.trim();
-                if (ssid)
-                    Nmcli.forgetNetwork(ssid);
+                if (!root.success)
+                    root.forgetCreated();
             }
 
             target: root.nState
@@ -77,7 +100,7 @@ PageBase {
         StyledText {
             Layout.fillWidth: true
             Layout.leftMargin: Tokens.padding.extraSmall
-            text: Tr.tr("Enter the details below to manually connect to a network.")
+            text: root.knownSsid ? Tr.tr("Enter password") : Tr.tr("Enter the details below to manually connect to a network.")
             color: Colours.palette.onSurfaceVariant
             font: Tokens.font.body.small
             wrapMode: Text.WordWrap
@@ -86,6 +109,7 @@ PageBase {
         StyledTextField {
             id: ssidField
 
+            visible: !root.knownSsid
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.extraSmall
             // TRANSLATORS: SSID is a protocol term, leave it untranslated
@@ -102,6 +126,7 @@ PageBase {
         ToggleRow {
             id: hiddenToggle
 
+            visible: !root.knownSsid
             first: true
             text: Tr.tr("Hidden network")
             subtext: Tr.tr("Actively probe for a network that doesn't broadcast its name")
@@ -111,6 +136,7 @@ PageBase {
         SelectRow {
             id: securitySelect
 
+            visible: !root.knownSsid
             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
             last: !root.secured
             label: Tr.tr("Security")

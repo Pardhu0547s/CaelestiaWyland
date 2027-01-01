@@ -41,7 +41,7 @@ PageBase {
     function loadIpConfig(): void {
         if (!root.ssid)
             return;
-        Nmcli.getIpv4Config(root.ssid, cfg => {
+        Nmcli.getIpv4Config(Nmcli.profileFor(root.ssid), cfg => {
             if (!cfg)
                 return;
             root.ipMethod = cfg.method; // "auto" | "auto-dns" | "manual"
@@ -62,7 +62,7 @@ PageBase {
         if (!root.ssid)
             return;
         root.savingIp = true;
-        Nmcli.setIpv4Config(root.ssid, {
+        Nmcli.setIpv4Config(Nmcli.profileFor(root.ssid), {
             method: root.ipMethod,
             address: addressField.text.trim(),
             gateway: gatewayField.text.trim(),
@@ -257,7 +257,7 @@ PageBase {
             enabled: root.ipLoaded
             onToggled: {
                 root.autoconnect = checked;
-                Nmcli.setAutoconnect(root.ssid, checked, () => {});
+                Nmcli.setAutoconnect(Nmcli.profileFor(root.ssid), checked, () => {});
             }
         }
 

@@ -5,7 +5,7 @@ Runs the Caelestia shell inside a normal GNOME session. Hyprland is not needed.
 This is the Ubuntu version. [`../gnome`](../gnome/README.md) is a separate one, built for Fedora; the lock
 screen, login screen and wallpaper sync here come from it. Do not turn both extensions on together.
 
-Caelestia expects Hyprland and Wayland protocols that GNOME does not have. Three pieces fill the gap:
+Caelestia expects Hyprland and Wayland protocols that GNOME does not have. Four pieces fill the gap:
 
 - **`caelestia-gnome-bridge/`** (Rust) sits between Quickshell and GNOME. It turns layer surfaces into
   ordinary windows and answers Hyprland's IPC from GNOME's state.
@@ -62,7 +62,7 @@ It may contain any of these; `null` removes a shortcut, and the names are at the
 ```sh
 sudo apt install \
     build-essential clang cmake ninja-build meson pkg-config fish ddcutil brightnessctl \
-    lm-sensors libsensors-dev libaubio-dev libpipewire-0.3-dev libqalculate-dev swappy \
+    lm-sensors libsensors-dev libaubio-dev libpipewire-0.3-dev libqalculate-dev \
     qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-declarative-private-dev \
     qt6-wayland-dev qt6-wayland-private-dev qt6-shadertools-dev qt6-multimedia-dev \
     qt6-image-formats-plugins qt6-svg-dev qt6-l10n-tools qt6-tools-dev libqt6sql6-sqlite \
@@ -142,7 +142,7 @@ Where the wallpaper has both bright and dark parts, the letters are bright with 
 All digits take the same space, so nothing moves when the time changes.
 
 The slideshow changes to a random wallpaper from `~/Pictures/Wallpapers` at every interval. All are shown once
-before one comes again, and damaged pictures are left out. It is in the settings (Wallpaper & style), or in
+before one comes again, and damaged pictures are left out. The Random button does the same once. It is in the settings (Wallpaper & style), or in
 `~/.config/caelestia/slideshow.json`: `{ "enabled": true, "minutes": 30 }`. Game mode pauses it.
 
 ## Dock
@@ -184,14 +184,14 @@ sudo ./gnome-ubuntu/install-login-screen.sh
 ```
 
 This gives the login screen the same look, with your current colours. GDM still checks the password. Add
-`--uninstall` to undo it. If Fluid Glass is set up on the login screen, it is turned off there, as its settings
-would win; `--uninstall` brings it back. The app GDM Settings can be used next to it, but its Reset turns this off. It has only been tested with a stand-in for GDM. If you are ever stuck there, press
-Ctrl+Alt+F3, log in and run it with `--uninstall`.
+`--uninstall` to undo it. The app GDM Settings can be used next to it, but its Reset turns this off. The
+tests use a stand-in for GDM. If you are ever stuck there, press Ctrl+Alt+F3, log in and run it with `--uninstall`.
 
 ## Tests
 
 `cargo test` in `caelestia-gnome-bridge`, and the scripts in `tests/`, which use a separate desktop and a fake
-password (they need the `dbus-daemon` package). Run one at a time, as they share a limit on file watchers:
+password (they need the `dbus-daemon` package). Run no more than two at a time, as they share a limit on file
+watchers:
 
 ```sh
 ./gnome-ubuntu/tests/test-lock
@@ -207,6 +207,8 @@ password (they need the `dbus-daemon` package). Run one at a time, as they share
 ./gnome-ubuntu/tests/test-restart
 ./gnome-ubuntu/tests/test-extras
 ./gnome-ubuntu/tests/test-settings
+./gnome-ubuntu/tests/test-dock
+./gnome-ubuntu/tests/test-wifi
 ```
 
 ## Turning it off

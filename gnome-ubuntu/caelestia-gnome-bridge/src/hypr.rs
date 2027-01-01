@@ -406,7 +406,10 @@ impl Hypr {
             };
         }
         if let Some(rest) = cmd.strip_prefix("switchxkblayout ") {
-            let idx = rest.split_whitespace().last().and_then(|i| i.parse::<u32>().ok());
+            let Some(idx) = rest.split_whitespace().last().and_then(|i| i.parse::<u32>().ok()) else {
+                eprintln!("not a keyboard layout's number: {cmd}");
+                return "usage: switchxkblayout KEYBOARD NUMBER".into();
+            };
             to_extension(&json!({"t": "layout", "index": idx}));
             return "ok".into();
         }
@@ -455,8 +458,13 @@ impl Hypr {
             "getoption input:kb_layout" => json!({"option": "input:kb_layout", "str": self.state["kb"]["layouts"], "set": true}),
             c if c.starts_with("getoption ") => json!({"option": &c[10..], "int": 0, "set": false}),
             // Rules, options and reloads have no counterpart in GNOME
-            _ if !json_out => return "ok".into(),
-            _ => json!({}),
+            _ => {
+                eprintln!("ignored, GNOME has nothing like it: {cmd}");
+                if !json_out {
+                    return "ok".into();
+                }
+                json!({})
+            }
         };
         out.to_string()
     }

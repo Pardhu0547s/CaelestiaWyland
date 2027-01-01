@@ -7,8 +7,6 @@ import qs.components
 import qs.services
 
 Singleton {
-    property ShellRoot shellRoot
-
     function anySidebarOpen(): bool {
         return states.instances.some(s => s.sidebar);
     }
@@ -31,14 +29,6 @@ Singleton {
     function componentsFor(screen: ShellScreen): Components {
         for (const c of components.instances)
             if (c.modelData === screen)
-                return c;
-        return null;
-    }
-
-    function componentsForActive(): Components {
-        const mon = Hypr.focusedMonitor;
-        for (const c of components.instances)
-            if (Hypr.monitorFor(c.modelData) === mon)
                 return c;
         return null;
     }
@@ -70,14 +60,6 @@ Singleton {
 
         function find(name: string, rootItem: Item): var {
             return CUtils.findChild(rootItem ?? rootWindow?.contentItem, name);
-        }
-
-        function findAll(name: string, rootItem: Item): var {
-            return CUtils.findChildren(rootItem ?? rootWindow?.contentItem, name);
-        }
-
-        function findMatching(pattern: string, rootItem: Item): var {
-            return CUtils.findChildrenMatching(rootItem ?? rootWindow?.contentItem, pattern);
         }
     }
 

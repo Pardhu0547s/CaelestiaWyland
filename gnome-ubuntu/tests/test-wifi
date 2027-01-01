@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""End-to-end test of Wi-Fi with a stand-in for nmcli. Does not touch the real network."""
+from testlib import *
+
+# Keeps its networks in ~/nm.json. Every password is "rightpass".
+NMCLI = r'''#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+file = pathlib.Path.home() / "nm.json"
+a = sys.argv[1:]
+load = lambda: json.loads(file.read_text())
+def save(s):
+    new = file.with_suffix(f".{os.getpid()}"); new.write_text(json.dumps(s)); new.rename(file)
+def fail(text, code=4):
+    sys.exit(print(f"Error: {text}", file=sys.stderr) or code)
+esc = lambda t: t.replace("\\", "\\\\").replace(":", "\\:")
+def up(name):
+    s = load()
+    p = s["saved"].get(name) or fail(f"unknown connection '{name}'.", 10)
+    n = s["air"][p["ssid"]]
+    time.sleep(n.get("slow", 0))
+    if n["security"] and p["psk"] != "rightpass":
+        fail("Connection activation failed: Secrets were required, but not provided.")
+    s = load(); s["active"] = name; save(s); print("Connection successfully activated")
+s = load()
+active = s["active"]
+if a == ["monitor"]:
+    was = s
+    while os.getppid() > 1:
+        time.sleep(0.1)
+        if load() != was:
+            was = load(); print("changed", flush=True)
+elif a == ["radio", "wifi"]:
+    print("enabled")
+elif a[:2] == ["-g", "ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY"]:
+    for i, (ssid, n) in enumerate(s["air"].items()):
+        on = active and s["saved"][active]["ssid"] == ssid
+        print(":".join(["yes" if on else "no", str(90 - i), "2412 MHz", esc(ssid), esc(f"AA:BB:CC:DD:EE:{i:02}"), n["security"]]))
+elif a[-2:] == ["device", "status"]:
+    print(f"wlan0:wifi:{'connected' if active else 'disconnected'}:{esc(active or '')}")
+elif a[:3] == ["-t", "-f", "NAME,TYPE"]:
+    for name in s["saved"]:
+        print(f"{esc(name)}:802-11-wireless")
+elif a[:2] == ["-t", "-f"] and a[3:5] == ["connection", "show"]:
+    p = s["saved"].get(a[5]) or fail("no such connection", 10)
+    print(f"802-11-wireless.ssid:{p['ssid']}\n802-11-wireless-security.key-mgmt:wpa-psk")
+elif a[:2] == ["connection", "show"]:
+    a[2] in s["saved"] or fail("no such connection", 10)
+elif a[:2] == ["connection", "delete"]:
+    s["saved"].pop(a[2], None) or fail("no such connection", 10)
+    s["active"] = None if active == a[2] else active; save(s)
+elif a[:2] == ["connection", "add"]:
+    s["added"] = s.get("added", 0) + 1
+    v = dict(zip(a[2::2], a[3::2]))
+    s["saved"][v["con-name"]] = {"ssid": v["ssid"], "psk": v.get("802-11-wireless-security.psk", "")}; save(s)
+elif a[:2] == ["connection", "up"]:
+    up(a[2])
+elif a[:2] == ["connection", "down"]:
+    active == a[2] or fail("not an active connection", 10)
+    s["active"] = None; save(s)
+elif a[:3] == ["device", "wifi", "connect"]:
+    tries = s["tries"][a[3]] = s["tries"].get(a[3], 0) + 1; save(s)
+    if a[3] not in s["air"] or tries <= s["air"][a[3]].get("absent", 0):
+        fail(f"No network with SSID '{a[3]}' found.", 10)
+    name = next((k for k, p in s["saved"].items() if p["ssid"] == a[3]), a[3])
+    s["saved"].setdefault(name, {"ssid": a[3], "psk": ""}); save(s)
+    up(name)
+'''
+os.environ["WIFI"] = "1"
+bin = pathlib.Path(tempfile.mkdtemp(prefix="cg-bin-"))
+(bin / "nmcli").write_text(NMCLI); (bin / "nmcli").chmod(0o755)
+os.environ["PATH"] = f"{bin}:{os.environ['PATH']}"
+nm = dir / "home/nm.json"
+nm.parent.mkdir(parents=True, exist_ok=True)
+nm.write_text(json.dumps({"active": None, "tries": {}, "air": {
+    "Locked": {"security": "WPA2"}, "Slow": {"security": "WPA2", "slow": 7}, "Open": {"security": "", "absent": 1},
+    "Cafe: upstairs": {"security": "WPA2"}, "Home": {"security": "WPA2"}, "New": {"security": "WPA2"}},
+    "saved": {"My profile": {"ssid": "Home", "psk": "rightpass"}, "a:b": {"ssid": "Away", "psk": "rightpass"}}}))
+
+state = lambda: json.loads(ipc("wifi", "state"))
+asked, result, active, known = (lambda: state()[0]), (lambda: state()[1]), (lambda: state()[2]), (lambda: state()[3])
+saved = lambda: sorted(json.loads(nm.read_text())["saved"])
+NEXUS = "global.display.list_all_windows().find(w=>w.get_title()?.startsWith('Nexus'))"
+def type_text(text):
+    for c in text:
+        key(ord(c)); time.sleep(0.05)
+
+def cmdline(process):
+    try:
+        return (process / "cmdline").read_text()
+    except OSError:
+        return ""
+
+session = start()
+try:
+    ready(session); plug_mouse(); key(ESC)
+    check("saved networks are found by the names of their networks", known, ["Away", "Home"])
+    ipc("wifi", "connect", "Locked")
+    check("a new locked network asks for its password at once", asked, "Locked", timeout=2)
+    ipc("wifi", "password", "Locked", "wrongpass")
+    check("a wrong password fails", result, "false")
+    check("and the network is not kept", saved, ["My profile", "a:b"])
+    ipc("wifi", "password", "Cafe: upstairs", "rightpass")
+    check("a name with a colon works", lambda: state()[1:3], ["true", "Cafe: upstairs"])
+    check("and is saved", known, ["Away", "Cafe: upstairs", "Home"])
+    ipc("wifi", "password", "Slow", "rightpass"); time.sleep(5.5)
+    check("a slow network is still connecting after 5 seconds", lambda: [result(), "Slow" in saved()], ["", True])
+    check("and succeeds, once", lambda: state()[1:3], ["true", "Slow"])
+    ipc("wifi", "connect", "Open")
+    check("a network that is out of sight is tried again", lambda: state()[:3], ["", "true", "Open"])
+    ipc("wifi", "connect", "Home")
+    check("a saved network needs no password", lambda: state()[:3], ["", "true", "Home"])
+    ipc("wifi", "leave")
+    check("one whose profile has another name can be left", active, "")
+
+    watchers = lambda: sum(c.endswith("nmcli\0monitor\0") and str(bin) in c for c in map(cmdline, pathlib.Path("/proc").glob("[0-9]*")))
+    check("one program watches the network for everything", watchers, 1)
+
+    ipc("nexus", "open")
+    check("the settings open", lambda: bool(js(f"{NEXUS}?.get_title()")), timeout=10)
+    time.sleep(2)
+    X, Y, WW, _ = js(f"const r={NEXUS}.get_frame_rect();JSON.stringify([r.x,r.y,r.width,r.height])")
+    shot = lambda name: subprocess.run([here / "test-shot", dir, dir / name])
+    click(X + 200, Y + 46); time.sleep(0.3); type_text("add network"); time.sleep(1.2); click(X + 200, Y + 127)
+    time.sleep(1.5); click(X + 1011, Y + 173); time.sleep(0.3); type_text("Cafe: upstairs"); shot("add.png")
+    click(X + 581, Y + 51); time.sleep(1.5)
+    check("leaving the page for adding one keeps a network of that name", lambda: "Cafe: upstairs" in saved())
+    shot("list.png"); click(X + 800, Y + 404); time.sleep(1.5) # Locked
+    added = lambda: json.loads(nm.read_text())["added"]
+    before = added(); type_text("wrongpass"); shot("ask.png"); key(0xff0d); time.sleep(1.5); shot("wrong.png")
+    check("a wrong password in the settings is tried and not kept", lambda: [added() - before, "Locked" in saved()], [1, False])
+    key(0xffe3, ord("a")); type_text("rightpass"); key(0xff0d)
+    check("the settings ask for the password of a new network", active, "Locked")
+    time.sleep(1.5); shot("done.png")
+
+    # The password dialog of the bar. New is the last one in its list
+    focused = lambda: js("global.display.focus_window?.get_title()")
+    window = focused(); before = added()
+    move(30, H - 136); time.sleep(1.5); move(200, H - 90); click(378, H - 90); time.sleep(1.2)
+    type_text("wrongpass"); shot("bar-ask.png"); key(0xff0d); time.sleep(1.5); shot("bar-wrong.png")
+    check("the bar asks for a password, and a wrong one is tried and not kept", lambda: [added() - before, "New" in saved()], [1, False])
+    type_text("rightpass"); key(0xff0d)
+    check("the right one connects", active, "New")
+    check("and the window has the keyboard again", focused, window)
+    time.sleep(1); shot("bar-done.png")
+finally:
+    finish(session)
+report()

@@ -74,6 +74,12 @@ JS
                 s#^    id: root\$#&\n    IpcHandler { target: \"weather\"; function now(): string { return root.city + \" \" + root.cc?.tempC; } }#" \
                 "$shell/services/Weather.qml"
         fi
+        # test-wifi calls what the bar's Wi-Fi list and its password dialog call
+        if [[ -n ${WIFI-} ]]; then
+            sed -i -E "s#^import qs.services\$#&\nimport qs.utils\nimport Quickshell.Io#
+                s#^    id: root\$#&\n    property string asked\n    property string result\n    IpcHandler { target: \"wifi\"\n        function connect(ssid: string): void { root.asked = root.result = \"\"; NetworkConnection.connect(Nmcli.findNetwork(ssid), n => root.asked = n.ssid, r => root.result = String(r.success)); }\n        function password(ssid: string, text: string): void { root.result = \"\"; NetworkConnection.connectWithPassword(Nmcli.findNetwork(ssid), text, r => root.result += String(r.success)); }\n        function leave(): void { Nmcli.disconnectFromNetwork(); }\n        function state(): string { return JSON.stringify([root.asked, root.result, Nmcli.active?.ssid ?? \"\", [...Nmcli.savedConnectionSsids].sort()]); } }#" \
+                "$shell/shell.qml"
+        fi
         printf '#!/bin/sh\n[ "$(tr -d "\\000")" = Test1y ]\n' > "$dir/check-password"
         chmod +x "$dir/check-password"
         for name in fprint howdy visage; do echo "auth required pam_deny.so" > "$shell/assets/pam.d/$name"; done

@@ -6,7 +6,6 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
-import Caelestia.Services
 import Caelestia.State
 import qs.components
 import qs.services

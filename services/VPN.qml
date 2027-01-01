@@ -78,11 +78,6 @@ Singleton {
         };
     }
 
-    // Kept as thin readouts for the UI.
-    readonly property string providerName: active.name
-    readonly property string interfaceName: active.interface
-    readonly property var currentConfig: active
-
     readonly property var adapters: [wireguardAdapter, warpAdapter, netbirdAdapter, tailscaleAdapter]
 
     // Live list of configured providers, straight from the typed config list.
@@ -230,8 +225,10 @@ Singleton {
             return;
         const iface = active.interface;
         if (iface.length > 0) {
-            statsProc.command = ["sh", "-c", `cat /sys/class/net/${iface}/statistics/rx_bytes /sys/class/net/${iface}/statistics/tx_bytes 2>/dev/null`];
-            statsProc.running = true;
+            Nmcli.getTransferred(iface, (received, sent) => {
+                root.bytesIn = Units.formatBytes(received);
+                root.bytesOut = Units.formatBytes(sent);
+            });
             // Measure latency over the tunnel by binding the ping to the VPN
             // interface (-I), so the result reflects the VPN path, not the LAN.
             if (!pingProc.running) {
@@ -282,7 +279,9 @@ Singleton {
                             break;
                         }
                     }
-                } catch (e2) {}
+                } catch (e2) {
+                    console.warn(lc, `Unable to read Tailscale's exit node: ${e2}`);
+                }
             } else if (backendState === "Starting") {
                 status.state = "connecting";
             } else if (backendState === "NeedsLogin" || backendState === "NeedsMachineAuth") {
@@ -603,14 +602,13 @@ Singleton {
 
     // ── Generic engine ──────────────────────────────────────────────────────
 
-    Process {
-        id: nmMonitor
-
-        running: root.selectedProvider.length > 0
-        command: ["nmcli", "monitor"]
-        stdout: SplitParser {
-            onRead: statusCheckTimer.restart()
+    Connections {
+        function onChanged(): void {
+            if (root.selectedProvider.length > 0)
+                statusCheckTimer.restart();
         }
+
+        target: Nmcli
     }
 
     Process {
@@ -754,21 +752,6 @@ Singleton {
         onExited: exitCode => {
             if (exitCode === 0) {
                 statusCheckTimer.start();
-            }
-        }
-    }
-
-    // Reads cumulative rx/tx bytes for the active VPN interface from sysfs.
-    Process {
-        id: statsProc
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const nums = text.trim().split("\n").map(n => parseInt(n.trim(), 10)).filter(n => !isNaN(n));
-                if (nums.length >= 2) {
-                    root.bytesIn = Units.formatBytes(nums[0]);
-                    root.bytesOut = Units.formatBytes(nums[1]);
-                }
             }
         }
     }

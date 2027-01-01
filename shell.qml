@@ -34,12 +34,6 @@ ShellRoot {
         source: Quickshell.shellPath("assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf")
     }
 
-    Binding {
-        target: ShellState
-        property: "shellRoot"
-        value: root
-    }
-
     // Modules
     Background {}
     Drawers {}

@@ -112,10 +112,6 @@ void Lyrics::setPreferredBackend(LyricsBackend value) {
     scheduleLoad();
 }
 
-QList<LyricCandidate> Lyrics::lyricCandidates() const {
-    return m_candidates;
-}
-
 LyricCandidate Lyrics::selectedCandidate() const {
     return m_selected;
 }
@@ -257,7 +253,6 @@ void Lyrics::clearTrack() {
     m_duration = 0.0;
     emit trackChanged();
 
-    clearCandidates();
     clearLines();
     setLoading(false);
 }
@@ -315,30 +310,6 @@ void Lyrics::clearLines() {
     emit hasLyricsChanged();
 }
 
-void Lyrics::appendCandidates(const QList<LyricCandidate>& add) {
-    if (add.isEmpty()) {
-        return;
-    }
-    bool changed = false;
-    for (const auto& c : add) {
-        if (!m_candidates.contains(c)) {
-            m_candidates.append(c);
-            changed = true;
-        }
-    }
-    if (changed) {
-        emit lyricCandidatesChanged();
-    }
-}
-
-void Lyrics::clearCandidates() {
-    if (m_candidates.isEmpty()) {
-        return;
-    }
-    m_candidates.clear();
-    emit lyricCandidatesChanged();
-}
-
 void Lyrics::scheduleLoad() {
     m_loadDebounce->start();
 }
@@ -370,7 +341,6 @@ void Lyrics::trackReply(int reqId, QNetworkReply* reply) {
 void Lyrics::doLoad() {
     if (m_artist.isEmpty() && m_title.isEmpty()) {
         clearLines();
-        clearCandidates();
         setLoading(false);
         return;
     }
@@ -380,7 +350,6 @@ void Lyrics::doLoad() {
 
     setLoading(true);
     clearLines();
-    clearCandidates();
 
     // Restore per-track prefs (offset, last-selected backend/id)
     m_settingFromPrefs = true;
@@ -393,10 +362,6 @@ void Lyrics::doLoad() {
         restored = LyricCandidate(backendFromKey(savedBackendKey), savedId, m_title, m_artist, m_album, m_duration);
     }
     m_settingFromPrefs = false;
-
-    // Always populate online candidates for the picker, regardless of preferred backend
-    searchLrclibCandidates(reqId);
-    searchNetEaseCandidates(reqId);
 
     if (restored.isValid()) {
         // Honor saved selection for this track
@@ -465,8 +430,6 @@ void Lyrics::tryLocal(int reqId) {
             const auto lines = parseLrc(text);
             if (!lines.isEmpty()) {
                 setLines(lines, LyricsBackend::Local);
-                appendCandidates(
-                    { LyricCandidate(LyricsBackend::Local, direct, m_title, m_artist, m_album, m_duration) });
                 m_selected = LyricCandidate(LyricsBackend::Local, direct, m_title, m_artist, m_album, m_duration);
                 emit selectedCandidateChanged();
                 if (!m_settingFromPrefs) {
@@ -486,8 +449,6 @@ void Lyrics::tryLocal(int reqId) {
             const auto lines = parseLrc(text);
             if (!lines.isEmpty()) {
                 setLines(lines, LyricsBackend::Local);
-                appendCandidates(
-                    { LyricCandidate(LyricsBackend::Local, recursive, m_title, m_artist, m_album, m_duration) });
                 m_selected = LyricCandidate(LyricsBackend::Local, recursive, m_title, m_artist, m_album, m_duration);
                 emit selectedCandidateChanged();
                 if (!m_settingFromPrefs) {
@@ -558,7 +519,6 @@ void Lyrics::tryLrclib(int reqId) {
         setLines(lines, LyricsBackend::LRCLIB);
         const LyricCandidate cand(LyricsBackend::LRCLIB, QString::number(id), obj.value(u"trackName").toString(),
             obj.value(u"artistName").toString(), obj.value(u"albumName").toString(), obj.value(u"duration").toDouble());
-        appendCandidates({ cand });
         m_selected = cand;
         emit selectedCandidateChanged();
         if (!m_settingFromPrefs) {
@@ -624,86 +584,6 @@ void Lyrics::tryNetEase(int reqId) {
         }
 
         fetchNetEaseLyricsById(QString::number(bestId), reqId);
-    });
-}
-
-void Lyrics::searchLrclibCandidates(int reqId) {
-    QUrl url(u"https://lrclib.net/api/search"_s);
-    QUrlQuery q;
-    q.addQueryItem(u"track_name"_s, m_title);
-    q.addQueryItem(u"artist_name"_s, m_artist);
-    url.setQuery(q);
-
-    auto* reply = getJson(url, lrclibHeaders());
-    trackReply(reqId, reply);
-
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, reqId] {
-        reply->deleteLater();
-        if (reqId != m_currentRequestId) {
-            return;
-        }
-        if (reply->error() != QNetworkReply::NoError) {
-            qCDebug(lcLyrics) << "lrclib /search error:" << reply->errorString();
-            return;
-        }
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        const QJsonArray arr = doc.array();
-
-        QList<LyricCandidate> add;
-        add.reserve(arr.size());
-        for (const auto& v : arr) {
-            const QJsonObject o = v.toObject();
-            if (o.value(u"syncedLyrics").isNull() && o.value(u"plainLyrics").isNull()) {
-                continue;
-            }
-            add.append(LyricCandidate(LyricsBackend::LRCLIB,
-                QString::number(static_cast<qint64>(o.value(u"id").toDouble())), o.value(u"trackName").toString(),
-                o.value(u"artistName").toString(), o.value(u"albumName").toString(), o.value(u"duration").toDouble()));
-        }
-        appendCandidates(add);
-    });
-}
-
-void Lyrics::searchNetEaseCandidates(int reqId) {
-    m_nam->setCookieJar(new QNetworkCookieJar(m_nam));
-
-    QUrl url(u"https://music.163.com/api/search/get"_s);
-    QUrlQuery q;
-    q.addQueryItem(u"s"_s, u"%1 %2"_s.arg(m_title, m_artist));
-    q.addQueryItem(u"type"_s, u"1"_s);
-    q.addQueryItem(u"limit"_s, u"5"_s);
-    url.setQuery(q);
-
-    auto* reply = getJson(url, netEaseHeaders());
-    trackReply(reqId, reply);
-
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, reqId] {
-        reply->deleteLater();
-        if (reqId != m_currentRequestId) {
-            return;
-        }
-        if (reply->error() != QNetworkReply::NoError) {
-            qCDebug(lcLyrics) << "netease candidates error:" << reply->errorString();
-            return;
-        }
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        const QJsonArray songs = doc.object().value(u"result").toObject().value(u"songs").toArray();
-
-        QList<LyricCandidate> add;
-        add.reserve(songs.size());
-        for (const auto& v : songs) {
-            const QJsonObject s = v.toObject();
-            QStringList artistNames;
-            const QJsonArray artists = s.value(u"artists").toArray();
-            artistNames.reserve(artists.size());
-            for (const auto& a : artists) {
-                artistNames.append(a.toObject().value(u"name").toString());
-            }
-            add.append(
-                LyricCandidate(LyricsBackend::NetEase, QString::number(static_cast<qint64>(s.value(u"id").toDouble())),
-                    s.value(u"name").toString(), artistNames.join(u", "_s)));
-        }
-        appendCandidates(add);
     });
 }
 

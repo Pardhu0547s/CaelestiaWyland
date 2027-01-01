@@ -9,7 +9,6 @@
   brightnessctl,
   networkmanager,
   lm_sensors,
-  swappy,
   wl-clipboard,
   libqalculate,
   bash,
@@ -45,7 +44,6 @@
       brightnessctl
       networkmanager
       lm_sensors
-      swappy
       wl-clipboard
       libqalculate
       bash

@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   cpp:
+    # Needs an image in the owner's registry, whose name cannot have capital letters as in this fork's
+    if: github.repository_owner == 'caelestia-dots'
     uses: caelestia-dots/.github/.github/workflows/check-cpp-format.yml@main
     permissions:
       contents: read
@@ -23,6 +25,8 @@ jobs:
       image: shell-arch-env
 
   qml:
+    # Needs an image in the owner's registry, whose name cannot have capital letters as in this fork's
+    if: github.repository_owner == 'caelestia-dots'
     uses: caelestia-dots/.github/.github/workflows/check-qml-format.yml@main
     permissions:
       contents: read

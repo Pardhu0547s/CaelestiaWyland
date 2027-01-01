@@ -1,3 +1,16 @@
+diff --git a/daemons/Shortcuts.qml b/daemons/Shortcuts.qml
+index 9984d13..096cb36 100644
+--- a/daemons/Shortcuts.qml
++++ b/daemons/Shortcuts.qml
+@@ -191,7 +191,7 @@ Scope {
+ 
+     InternalIpc.Handler {
+         function random(): void {
+-            Wallpapers.setRandom();
++            Slideshow.random();
+         }
+ 
+         function pause(): void {
 diff --git a/modules/nexus/SearchIndex.qml b/modules/nexus/SearchIndex.qml
 index 241efca..87c4661 100644
 --- a/modules/nexus/SearchIndex.qml
@@ -111,12 +124,33 @@ index 43780cb..61bcfa7 100644
          ToggleRow {
              Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
  
+diff --git a/modules/nexus/pages/wallandstyle/WallpaperSelect.qml b/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
+index 1859b9f..900c439 100644
+--- a/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
++++ b/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
+@@ -10,6 +10,7 @@ import Caelestia.Scheme
+ import qs.components
+ import qs.components.controls
+ import qs.components.filedialog
++import qs.services
+ import qs.modules.nexus.common
+ 
+ PageBase {
+@@ -61,7 +62,7 @@ PageBase {
+                 verticalPadding: Tokens.padding.medium
+                 type: IconTextButton.Tonal
+                 onClicked: {
+-                    Wallpapers.setRandom(); // TODO: add random
++                    Slideshow.random();
+                     root.nState.closeSubPage();
+                 }
+             }
 diff --git a/services/Slideshow.qml b/services/Slideshow.qml
 new file mode 100644
-index 0000000..1294a01
+index 0000000..8c0e300
 --- /dev/null
 +++ b/services/Slideshow.qml
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,139 @@
 +pragma Singleton
 +
 +import QtQuick
@@ -144,6 +178,13 @@ index 0000000..1294a01
 +    function restart(): void {
 +        state.changed = Date.now();
 +        stateFile.writeAdapter();
++    }
++
++    // For choosing one by hand, in place of what is shown or previewed
++    function random(): void {
++        Wallpapers.reset();
++        tried = 0;
++        next();
 +    }
 +
 +    function next(): void {
