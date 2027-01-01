@@ -146,6 +146,8 @@ The slideshow changes to a random wallpaper from `~/Pictures/Wallpapers` at ever
 before one comes again, and damaged pictures are left out. The Random button does the same once. It is in the settings (Wallpaper & style), or in
 `~/.config/caelestia/slideshow.json`: `{ "enabled": true, "minutes": 30 }`. Game mode pauses it.
 
+Animations, on the same settings page, changes the GIFs in the power menu and the dashboard.
+
 ## Dock
 
 It takes the place of GNOME's own bar of apps, which is hidden in the overview (`hideOverviewBar` in `gnome.json`).
@@ -215,6 +217,7 @@ watchers:
 ./gnome-ubuntu/tests/test-dock
 ./gnome-ubuntu/tests/test-wifi
 ./gnome-ubuntu/tests/test-xwayland
+./gnome-ubuntu/tests/test-gifs
 ```
 
 ## Turning it off

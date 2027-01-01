@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""End-to-end test of choosing other animations for the power menu and the dashboard."""
+from testlib import *
+
+def gif(path, *colours):
+    """An animation with one plain picture for each colour."""
+    bits = lambda codes: sum(c << 3 * i for i, c in enumerate(codes)).to_bytes((3 * len(codes) + 7) // 8, "little")
+    # Two pixels between clear codes, so that no code gets longer than three bits
+    pixels = bits([4, *(c for _ in range(128) for c in (0, 0, 4)), 5])
+    data = b"GIF89a" + bytes([16, 0, 16, 0, 0, 0, 0])
+    data += b"\x21\xff\x0bNETSCAPE2.0\x03\x01\0\0\0" # again and again
+    for colour in colours:
+        data += b"\x21\xf9\x04\x04\x14\0\0\0" + b"\x2c\0\0\0\0\x10\0\x10\0\x80" + bytes(colour) + bytes(3) + b"\x02"
+        data += bytes([len(pixels)]) + pixels + b"\0"
+    path.write_bytes(data + b"\x3b")
+
+MAGENTA, GREEN = (255, 0, 255), (0, 255, 0)
+NAME = "my #1 100% ü.gif"
+gif_file = dir / "home" / NAME
+conf = lambda: json.loads((dir / "home/.config/caelestia/shell.json").read_text()).get("paths", {})
+NEXUS = "global.display.list_all_windows().find(w=>w.title?.startsWith('Nexus'))"
+def configure(**changes):
+    file = dir / "home/.config/caelestia/shell.json"
+    config = json.loads(file.read_text())
+    for name, values in changes.items():
+        config.setdefault(name, {}).update(values)
+    file.write_text(json.dumps(config))
+def screen(name):
+    """A screenshot, as a function of x and y."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    subprocess.run([here / "test-shot", dir, dir / f"{name}.png"])
+    p = GdkPixbuf.Pixbuf.new_from_file(str(dir / f"{name}.png"))
+    data, stride, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels()
+    return lambda x, y: tuple(data[y * stride + x * n:y * stride + x * n + 3])
+def found(name, x1, x2, y1, y2):
+    """Which of the animation's colours are seen in a part of the screen."""
+    at = screen(name)
+    seen = [at(x, y) for x in range(int(x1), int(x2), 6) for y in range(int(y1), int(y2), 6)]
+    return {n for n, c in (("magenta", MAGENTA), ("green", GREEN)) if sum(max(abs(a - b) for a, b in zip(p, c)) < 40 for p in seen) > 20}
+def both(*area):
+    """It moves, so look a few times."""
+    seen = set()
+    for _ in range(8):
+        seen |= found("gif", *area)
+        if len(seen) == 2:
+            break
+    return seen
+menu = (W - 200, W, 0, H)
+
+session = start()
+try:
+    gif_file.parent.mkdir(parents=True, exist_ok=True); gif(gif_file, MAGENTA, GREEN)
+    ready(session); plug_mouse(); key(ESC)
+    ipc("drawers", "toggle", "session"); time.sleep(1.5); screen("menu-default")
+    check("the power menu has its own animation at first", lambda: found("gif", *menu), set())
+    ipc("drawers", "toggle", "session"); time.sleep(1)
+
+    ipc("nexus", "open")
+    check("the settings open", lambda: bool(js(f"{NEXUS}?.title")), timeout=10); time.sleep(2)
+    x, y, w, h = js(f"JSON.stringify((()=>{{const r={NEXUS}.get_frame_rect();return [r.x,r.y,r.width,r.height]}})())")
+    click(x + 150, y + 44); time.sleep(0.5); [key(ord(c)) for c in "power menu anim"]; time.sleep(1); key(0xff0d)
+    time.sleep(1.5); screen("page")
+    click(x + 633, y + 215) # the first button
+    picker = "global.display.list_all_windows().find(w=>w.title==='Select a GIF or picture')"
+    check("Choose opens the file picker", lambda: bool(js(f"!!{picker}")), timeout=8); time.sleep(2)
+    for c in "my":
+        key(ord(c))
+    time.sleep(1.2); key(0xff1b); time.sleep(.5); screen("picker")
+    key(0xff53); time.sleep(0.5); screen("picked"); key(0xff0d)
+    check("the chosen file is saved", lambda: conf().get("sessionGif"), str(gif_file))
+    check("and the picker closes", lambda: js(f"!!{picker}"), False)
+    time.sleep(1); screen("page-chosen")
+    check("the settings show it", lambda: both(x + 440, x + 570, y + 110, y + 240), {"magenta", "green"})
+    ipc("drawers", "toggle", "session"); time.sleep(1.5); screen("menu-chosen")
+    check("and so does the power menu, moving", lambda: both(*menu), {"magenta", "green"})
+    ipc("drawers", "toggle", "session"); time.sleep(1)
+
+    configure(paths={"sessionGif": str(dir / "gone.gif")}); time.sleep(2); screen("page-gone")
+    configure(paths={"sessionGif": "~/" + NAME}); time.sleep(1.5)
+    ipc("drawers", "toggle", "session"); time.sleep(1.5)
+    check("the home folder can be written as ~", lambda: both(*menu), {"magenta", "green"})
+    configure(paths={"sessionGif": ""}); time.sleep(1.5); screen("menu-none")
+    check("without one, there are only the buttons", lambda: found("gif", *menu), set())
+finally:
+    finish(session)
+report()

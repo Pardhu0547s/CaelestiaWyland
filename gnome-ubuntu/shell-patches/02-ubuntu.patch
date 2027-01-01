@@ -332,3 +332,25 @@ index 23e4189..b1c92c0 100644
                  root.isDefaultLogo = false;
              }
          }
+diff --git a/modules/nexus/SearchIndex.qml b/modules/nexus/SearchIndex.qml
+index 1840e8c..3a6e536 100644
+--- a/modules/nexus/SearchIndex.qml
++++ b/modules/nexus/SearchIndex.qml
+@@ -44,7 +44,7 @@ QtObject {
+         { label: Tr.trCtx("Muted", "audio input muted"), description: Tr.tr("Audio"), page: 4, stack: [] },
+         { label: Tr.tr("App volumes"), description: "", page: 4, stack: [1] },
+         { label: Tr.tr("Check again"), description: Tr.tr("Refresh this list"), page: 5, stack: [] },
+-        { label: Tr.tr("Install updates"), description: Tr.tr("Opens GNOME's Software"), page: 5, stack: [] },
++        { label: Tr.tr("Install updates"), description: Tr.tr("Opens Ubuntu's Software Updater"), page: 5, stack: [] },
+         { label: Tr.tr("Dashboard"), description: "", page: 7, stack: [1] },
+         { label: Tr.trCtx("Enabled", "toggle label"), description: Tr.tr("Dashboard"), page: 7, stack: [1] },
+         { label: Tr.tr("Show on hover"), description: Tr.tr("Reveal when the cursor reaches the screen edge"), page: 7, stack: [1] },
+@@ -80,7 +80,7 @@ QtObject {
+         { label: Tr.tr("Wallpapers"), description: Tr.tr("Launcher"), page: 7, stack: [3] },
+         { label: Tr.tr("Sidebar"), description: "", page: 7, stack: [4] },
+         { label: Tr.trCtx("Enabled", "toggle label"), description: Tr.tr("Sidebar"), page: 7, stack: [4] },
+-        { label: Tr.tr("Show on hover"), description: Tr.tr("Reveal when the cursor reaches the screen edge"), page: 7, stack: [4] },
++        { label: Tr.tr("Show on hover"), description: Tr.tr("Reveal in the top right corner while there are notifications"), page: 7, stack: [4] },
+         { label: Tr.tr("Drag threshold"), description: Tr.tr("Pixels dragged before the sidebar opens"), page: 7, stack: [4] },
+         { label: Tr.tr("Utilities"), description: "", page: 7, stack: [5] },
+         { label: Tr.trCtx("Enabled", "toggle label"), description: Tr.tr("Show the utilities panel"), page: 7, stack: [5] },
